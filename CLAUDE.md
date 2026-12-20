@@ -40,4 +40,9 @@ Deploy › Manage deployments › pencil › Version: New version › Deploy. Th
 - Meals (`meal` records) are combos of saved foods; their totals are worked out from the current presets.
 - Food entry asks only for calories and protein (home-screen quick add, or the New food form). Saved foods with few nutrients have `needsReview` TRUE in the sheet's `food` tab. When the owner pastes that list (usually together with the exercise list), research each food's full nutrients (USDA FoodData Central or the label: carbs, fat, fiber, sugars, saturated fat, cholesterol, minerals and vitamins in `NUTRIENTS`) and add it to `FOOD_FACTS` in `js/foodfacts.js` as described at the top of that file. Do not write to food records; `effectiveN()` merges the facts and every past day picks them up through `logNutrients()`.
 - Nutrition stats drill down: Nutrition (calories) › Protein / Carbs / Fat › their parts (fiber, sugars, saturated fat…) and Vitamins / Minerals › one nutrient. Keep the top level to the obvious numbers; detail goes one level down.
-- The home screen (Today) order is: week strip, day summary, food (quick add first), habits, body and training.
+- The home screen (Today) order is: week strip, day summary, food (quick add first), habits, then steps, weight and training.
+- Habits never tick themselves (since 3.1). Don't add automatic ticks back unless the owner asks; a hint next to the habit is fine.
+- Calories and protein can be a range when the owner is unsure: `n` keeps the midpoint, `nMin`/`nMax` the ends, `estimate: true`. Charts show the range as grey (`DayChart` `lo`/`hi` and `trendLo`/`trendHi`). Any new chart of calories or protein must show it too.
+- Foods carry `brand` and `notes`: use them when researching a food's exact label.
+- `daily:<date>` records are a generated one-row-per-day summary for analysis (`dailySummary()`); add new fields there when a new kind of data arrives and bump `DAILY_V`. Read `DATA.md` before analysing data or adding an integration; keep it current.
+- Every record that an integration writes gets `source`, `externalId`, `importedAt` (see DATA.md).

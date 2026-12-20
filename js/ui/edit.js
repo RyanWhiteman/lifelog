@@ -23,8 +23,7 @@ function Back({ onBack, title, right, backLabel = 'Edit' }) {
 }
 
 function habitType(h) {
-  if (h.kind === 'auto') return h.auto === 'protein' ? 'Auto · protein' : 'Auto · workout';
-  if (h.kind === 'count') return `Count · ${h.target}${h.autoFinger ? ' · 1 auto' : ''}`;
+  if (h.kind === 'count') return `Count · ${h.target}`;
   return 'Single';
 }
 
@@ -55,7 +54,7 @@ function HabitEditor({ id, weekday, onBack }) {
     <section class="card">
       <div class="habits" style="box-shadow:none;background:var(--card2)"><div class="hrow" style=${`--hcol:${habitColor(h.color)}`}>
         <span class="hglyph"><${Icon} name=${h.icon} size=${21} stroke="#fff" width=${2.1} /></span>
-        <div class="grow"><div class="hname">${h.name || 'Habit name'}</div><div class="hsub">${h.kind === 'count' ? `0 of ${h.target || 2}` : h.kind === 'auto' ? 'Fills in by itself' : 'To do'}</div></div>
+        <div class="grow"><div class="hname">${h.name || 'Habit name'}</div><div class="hsub">${h.kind === 'count' ? `0 of ${h.target || 2}` : 'To do'}</div></div>
         <span class="hring"><${Ring} value=${0.66} size=${48} width=${5} color=${habitColor(h.color)} /></span>
       </div></div>
       <label class="field"><span>Name</span><input class="input" autofocus=${!existing} value=${h.name} onInput=${(e) => onName(e.target.value)} placeholder="e.g. Stretch 10 min" /></label>
@@ -65,13 +64,15 @@ function HabitEditor({ id, weekday, onBack }) {
       </div>
       <div class="field"><span>Colour</span><div class="chips">${COLORS.map((c) => html`<button aria-label=${'Colour ' + c} onClick=${() => { haptic('select'); set({ color: c }); }} style=${`width:36px;height:36px;border-radius:18px;border:0;box-shadow:${habitColor(h.color) === c ? `0 0 0 3px var(--card), 0 0 0 5.5px ${c}` : 'none'};background:${c}`}></button>`)}</div></div>
       <div class="field"><span>Type</span><div class="chips">
-        ${['single', 'count'].map((k) => html`<button class=${'chip' + (h.kind === k ? ' on' : '')} onClick=${() => set({ kind: k })}>${KIND_LABEL[k]}</button>`)}
-        <button class=${'chip' + (h.kind === 'auto' && h.auto === 'protein' ? ' on' : '')} onClick=${() => set({ kind: 'auto', auto: 'protein' })}>Auto · protein goal</button>
-        <button class=${'chip' + (h.kind === 'auto' && h.auto === 'workout' ? ' on' : '')} onClick=${() => set({ kind: 'auto', auto: 'workout' })}>Auto · workout</button>
+        ${['single', 'count'].map((k) => {
+          // older "auto" habits are single ticks now; keeping their kind keeps their past auto ticks
+          const on = h.kind === k || (k === 'single' && h.kind === 'auto');
+          return html`<button class=${'chip' + (on ? ' on' : '')} onClick=${() => { haptic('select'); if (!on) set({ kind: k }); }}>${KIND_LABEL[k]}</button>`;
+        })}
       </div></div>
       ${h.kind === 'count' && html`<label class="field"><span>Times per day</span><input class="input" inputmode="numeric" value=${h.target} onInput=${(e) => set({ target: e.target.value })} /></label>
-        <div class="between"><span style="font-size:14px">Tick one automatically when finger training is logged on climbing days</span><${Toggle} on=${h.autoFinger} label="Auto from finger training" onChange=${(v) => set({ autoFinger: v })} /></div>`}
-      ${h.kind === 'auto' && html`<p class="small muted">${h.auto === 'protein' ? 'Ticks itself when you reach the protein goal for that day (Edit › Goals).' : 'Ticks itself when you finish the workout, or log a run on a run day.'}</p>`}
+`}
+      ${h.kind === 'auto' && html`<p class="small muted">You tick this yourself. ${h.auto === 'protein' ? "The row shows today's protein next to it as a reminder." : "The row shows today's plan next to it."}</p>`}
       <div class="field"><span>Days</span><div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">
         ${day.DAY_SHORT.map((d, i) => {
           const on = h.days.includes(i);
@@ -257,7 +258,9 @@ function Goals({ onBack }) {
   const [runs, setRuns] = useState(store.setting('runsPerWeek', [2, 3]).map(String));
   const [grips, setGrips] = useState(store.setting('grips', ['Half crimp', 'Open hand']).join(', '));
   const [perGrip, setPerGrip] = useState(String(store.setting('fingerSetsPerGrip', 3)));
+  const [steps, setSteps] = useState(String(store.setting('stepGoal', 10000)));
   async function save() {
+    await store.setSetting('stepGoal', Math.max(0, Math.round(Number(String(steps).replace(/[,\s]/g, '')) || 0)));
     await store.setSetting('proteinGoal', g.map((v) => Number(v) || 0));
     await store.setSetting('runsPerWeek', runs.map((v) => Number(v) || 0));
     await store.setSetting('grips', grips.split(',').map((s) => s.trim()).filter(Boolean));
@@ -270,6 +273,10 @@ function Goals({ onBack }) {
     <section class="card">
       <div class="card-title"><h2>Protein goal (g)</h2><button class="btn ghost sm" onClick=${() => setG(g.map(() => g[0]))}>Same every day</button></div>
       <div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">${day.DAY_SHORT.map((d, i) => html`<label class="field" style="gap:4px;align-items:center"><span>${d}</span><input class="num-input" inputmode="numeric" value=${g[i]} onInput=${(e) => { const n = [...g]; n[i] = e.target.value; setG(n); }} aria-label=${d + ' protein goal'} /></label>`)}</div>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Daily steps</h2>
+      <div class="row"><input class="num-input" style="width:120px" inputmode="numeric" value=${steps} onInput=${(e) => setSteps(e.target.value)} aria-label="Step goal" /><span class="muted">steps a day (0 for no goal)</span></div>
     </section>
     <section class="card">
       <h2 style="font-size:17px;font-weight:700">Runs per week</h2>
@@ -431,7 +438,7 @@ function Home({ go, syncState }) {
       ${navRow('workout', '#30D158', 'Exercises', `${store.all('exercise').length} exercises · muscles, sets, rep ranges`, 'exercises')}
       ${navRow('food', '#FF9F0A', 'Foods & presets', `${store.all('food').length} foods · ${store.all('meal').length} meals`, 'foods')}
       ${navRow('climb', '#BF5AF2', 'Boards & gyms', locs.length ? locs.join(' · ') : 'Add the places you climb', 'locations')}
-      ${navRow('target', '#0A84FF', 'Goals', `Protein ${sameGoal ? goals[0] + ' g every day' : 'varies by day'} · runs · fingers`, 'goals')}
+      ${navRow('target', '#0A84FF', 'Goals', `Protein ${sameGoal ? goals[0] + ' g every day' : 'varies by day'} · steps · runs · fingers`, 'goals')}
     </div>
     <div class="group-head">App</div>
     <div class="group">

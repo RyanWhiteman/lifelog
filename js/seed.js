@@ -11,11 +11,11 @@ const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const HABITS = [
-  { name: 'Protein', kind: 'auto', auto: 'protein', icon: 'protein', color: '#0F766E' },
-  { name: 'Workout', kind: 'auto', auto: 'workout', icon: 'workout', color: '#C2410C' },
+  { name: 'Protein', kind: 'auto', auto: 'protein', manualFrom: '2000-01-01', icon: 'protein', color: '#0F766E' },
+  { name: 'Workout', kind: 'auto', auto: 'workout', manualFrom: '2000-01-01', icon: 'workout', color: '#C2410C' },
   { name: 'Water (1 gallon+)', kind: 'count', target: 3, icon: 'water', color: '#1565C0' },
   { name: 'Teeth', kind: 'count', target: 2, icon: 'teeth', color: '#7B1FA2' },
-  { name: 'Finger training', kind: 'count', target: 2, autoFinger: true, icon: 'finger', color: '#AD1457' },
+  { name: 'Finger training', kind: 'count', target: 2, icon: 'finger', color: '#AD1457' },
   { name: 'Clean room', kind: 'single', icon: 'home', color: '#2E7D32' },
 ];
 
@@ -107,5 +107,18 @@ export async function migrate() {
     if (/face ?pull/i.test(r.data.name || '') && r.data.region === 'shoulders' && !r.data.regionFix) {
       await store.put('exercise', { region: 'back', regionFix: 1 }, { id: r.id });
     }
+  }
+  // 3.1.0: no habit ticks itself any more. From today they are ticked by hand; earlier days keep
+  // the automatic ticks they had, so history and streaks stay as they were.
+  for (const r of store.all('habit')) {
+    if ((r.data.kind === 'auto' || r.data.autoFinger) && !r.data.manualFrom) {
+      await store.put('habit', { manualFrom: day.today() }, { id: r.id });
+    }
+  }
+  // 3.1.0: one summary row per day for the sheet's `daily` tab (rebuilt when DAILY_V changes).
+  if (store.setting('dailyV', 0) !== D.DAILY_V) {
+    const dates = [...new Set(store.everything().filter((r) => r.date && r.type !== 'daily' && !r.deleted).map((r) => r.date))];
+    await D.refreshDaily(dates);
+    await store.setSetting('dailyV', D.DAILY_V);
   }
 }

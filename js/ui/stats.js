@@ -122,6 +122,8 @@ function Home({ from, to, push }) {
   // cardio
   const runs = store.between('run', from, to).filter((r) => r.data.durationSec || r.data.distance);
   const miles = runs.reduce((a, r) => a + (Number(r.data.distance) || 0), 0);
+  const stepPts = D.stepDays(from, to);
+  const stepAvg = mean(stepPts.map((p) => p.value));
   // fingers
   const grips = store.setting('grips', ['Half crimp', 'Open hand']);
   const fs = store.between('fingerset', from, to).filter((s) => s.data.done && s.data.grip === grips[0]);
@@ -155,6 +157,8 @@ function Home({ from, to, push }) {
       chart=${html`<${MiniBars} values=${weekCounts} color="#FF9F0A" width=${96} />`} onClick=${() => push({ page: 'training' })} />
     <${HC} icon="climb" color="var(--purple)" title="Climbing" value=${cm.peak != null ? `V${cm.peak}` : '—'} unit="best" sub=${`${vByDate.size} sessions · ${cm.sends} sends`}
       chart=${vSeries.length > 1 && html`<${Spark} values=${vSeries.slice(-20)} color="#BF5AF2" width=${110} height=${34} />`} onClick=${() => push({ page: 'climbing' })} />
+    <${HC} icon="run" color="var(--red)" title="Steps" value=${stepPts.length ? num(stepAvg) : '—'} unit="a day" sub=${stepPts.length ? `${stepPts.length} days logged${D.stepGoal() ? ` · goal on ${stepPts.filter((p) => p.value >= D.stepGoal()).length}` : ''}` : 'Log steps on the Today tab'}
+      chart=${html`<${MiniBars} values=${dates(day.addDays(to, -13), to).map((d) => D.stepsOn(d))} color="#FF453A" />`} onClick=${() => push({ page: 'steps' })} />
     <${HC} icon="run" color="var(--blue)" title="Cardio" value=${num(miles, 1)} unit="mi" sub=${`${runs.length} runs · ${(runs.length / weeks).toFixed(1)} a week`} onClick=${() => push({ page: 'cardio' })} />
     <${HC} icon="finger" color="var(--yellow-text)" title="Fingers" value=${fSeries.length ? fmtW(fSeries[fSeries.length - 1]) : '—'} unit="lb" sub=${fChange != null ? `${fChange >= 0 ? '+' : '−'}${fmtW(Math.abs(fChange))} lb ${grips[0].toLowerCase()}` : 'No hangs logged'}
       chart=${fSeries.length > 1 && html`<${Spark} values=${fSeries.slice(-20)} color="#FFD60A" width=${110} height=${34} />`} onClick=${() => push({ page: 'fingers' })} />`;
@@ -327,6 +331,32 @@ function BodyPage({ from, to }) {
     <p class="group-foot">Maintenance compares what you ate with how your 7-day average weight moved (about 3,500 kcal per pound).</p>`;
 }
 
+// ======================= Steps =======================
+function StepsPage({ from, to }) {
+  const pts = D.stepDays(from, to);
+  const goal = D.stepGoal();
+  const avg = mean(pts.map((p) => p.value));
+  const hit = pts.filter((p) => p.value >= goal).length;
+  const best = pts.reduce((b, p) => (!b || p.value > b.value ? p : b), null);
+  const byWd = Array.from({ length: 7 }, (_, i) => {
+    const xs = pts.filter((p) => day.weekday(p.date) === i).map((p) => p.value);
+    return xs.length ? mean(xs) : 0;
+  });
+  return html`
+    <section class="card">
+      <${Headline} label="Average" value=${pts.length ? num(avg) : '—'} unit="steps a day" sub=${pts.length ? `${pts.length} days logged${goal ? ` · goal reached on ${hit}` : ''}` : 'Log your steps on the Today tab'} />
+      <${DayChart} label="Steps per day with 7-day trend" points=${pts} trend=${D.movingAverage(pts, 7)} from=${from} to=${to} color="#FF453A" goal=${goal || null} goalLabel=${goal ? `Goal ${num(goal)}` : ''} />
+      <${ChartLegend} color="#FF453A" s=${{}} />
+    </section>
+    ${pts.length > 0 && html`<div class="grid3">
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">Best day</span><span class="v num">${num(best.value)}</span><span class="small faint">${day.pretty(best.date)}</span></div>
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">Goal days</span><span class="v num">${goal ? `${hit}/${pts.length}` : '—'}</span><span class="small faint">days</span></div>
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">Total</span><span class="v num">${num(pts.reduce((a, p) => a + p.value, 0) / 1000, 0)}k</span><span class="small faint">steps</span></div>
+    </div>`}
+    ${pts.length > 6 && html`<${Card} title="By weekday"><${BarChart} label="Average steps by weekday" bars=${byWd.map((v, i) => ({ label: day.DAY_SHORT[i].slice(0, 1), value: Math.round(v), color: '#FF453A' }))} height=${120} /></${Card}>`}
+    <p class="group-foot">Typed in by you for now. A phone or watch connection can fill this in later; the data is kept the same way either way.</p>`;
+}
+
 // ======================= Nutrition: macros › their parts › vitamins and minerals =======================
 const GROUP_COLOR = { carbs: '#0A84FF', fat: '#BF5AF2', mineral: '#64D2FF', vitamin: '#30D158' };
 const nutColor = (def) => def.color || GROUP_COLOR[def.group] || GREEN;
@@ -335,8 +365,23 @@ const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 function nutStats(key, from, to) {
   const pts = D.nutrientDays(key, from, to);
-  return { pts, avg: mean(pts.map((p) => p.value)), trend: D.movingAverage(pts, 7), cover: D.nutrientCoverage(key, from, to) };
+  const ranged = pts.some((p) => p.hi != null && p.hi - p.lo > 0.5);
+  const out = { pts, avg: mean(pts.map((p) => p.value)), trend: D.movingAverage(pts, 7), cover: D.nutrientCoverage(key, from, to), ranged };
+  if (ranged) {
+    out.trendLo = D.movingAverage(pts.map((p) => ({ date: p.date, value: p.lo ?? p.value })), 7);
+    out.trendHi = D.movingAverage(pts.map((p) => ({ date: p.date, value: p.hi ?? p.value })), 7);
+    out.avgLo = mean(pts.map((p) => p.lo ?? p.value));
+    out.avgHi = mean(pts.map((p) => p.hi ?? p.value));
+    out.estDays = pts.filter((p) => p.hi != null && p.hi - p.lo > 0.5).length;
+  }
+  return out;
 }
+
+// legend under a chart: each day, trend, and the estimate band when there is one
+function ChartLegend({ color, s }) {
+  return html`<div class="legend"><span><i style=${`background:${tc(color)};opacity:.45`}></i>Each day</span><span><i style=${`background:${tc(color)}`}></i>7-day trend</span>${s.ranged && html`<span><i style="background:var(--text);opacity:.5"></i>Estimate range</span>`}</div>`;
+}
+const rangeSub = (s, def) => (s.ranged ? ` · likely ${fmtN(s.avgLo, def)}–${fmtN(s.avgHi, def)}, ${s.estDays} day${s.estDays === 1 ? '' : 's'} estimated` : '');
 
 function coverNote(cover) {
   if (cover == null || cover >= 0.97) return null;
@@ -379,9 +424,9 @@ function NutritionPage({ from, to, push }) {
     chart=${html`<${MiniBars} values=${s.pts.map((p) => p.value)} color=${def.color} />`} onClick=${() => push({ page: 'nutrient', key: def.key })} />`;
   return html`
     <section class="card">
-      <${Headline} label="Average" value=${n ? num(cal.avg) : '—'} unit="kcal a day" sub=${`${n} day${n === 1 ? '' : 's'} logged`} />
-      <${DayChart} label="Calories per day with 7-day trend" points=${cal.pts} trend=${cal.trend} from=${from} to=${to} color="#FF375F" />
-      <div class="legend"><span><i style=${`background:${tc('#FF375F')};opacity:.45`}></i>Each day</span><span><i style=${`background:${tc('#FF375F')}`}></i>7-day trend</span></div>
+      <${Headline} label="Average" value=${n ? num(cal.avg) : '—'} unit="kcal a day" sub=${`${n} day${n === 1 ? '' : 's'} logged${rangeSub(cal, D.nutrient('calories'))}`} />
+      <${DayChart} label="Calories per day with 7-day trend" points=${cal.pts} trend=${cal.trend} trendLo=${cal.trendLo} trendHi=${cal.trendHi} from=${from} to=${to} color="#FF375F" />
+      <${ChartLegend} color="#FF375F" s=${cal} />
     </section>
     <div class="section-h"><h2>Macros</h2></div>
     ${macro(D.nutrient('protein'), pro, n ? `${hit} of ${n} days reached ${goal} g` : 'Log some food')}
@@ -428,12 +473,12 @@ function NutrientPage({ nkey, from, to, push }) {
   const sources = has ? D.topSources(nkey, from, to) : [];
   const srcTotal = sources.reduce((a, x) => a + x.value, 0) || 1;
   const days = s.pts.length || 1;
-  const sub = !has ? 'No data in this range yet' : target ? `${Math.round((s.avg / target) * 100)}% of ${isProtein ? 'your goal' : def.limit ? 'the daily limit' : 'the daily value'} (${fmtW(target)} ${def.unit})` : `${s.pts.length} days logged`;
+  const sub = (!has ? 'No data in this range yet' : target ? `${Math.round((s.avg / target) * 100)}% of ${isProtein ? 'your goal' : def.limit ? 'the daily limit' : 'the daily value'} (${fmtW(target)} ${def.unit})` : `${s.pts.length} days logged`) + (has ? rangeSub(s, def) : '');
   return html`
     <section class="card">
       <${Headline} label="Average" value=${has ? fmtN(s.avg, def) : '—'} unit=${`${def.unit} a day`} sub=${sub} />
-      <${DayChart} label=${`${def.label} per day with 7-day trend`} points=${has ? s.pts : []} trend=${s.trend} from=${from} to=${to} color=${color} goal=${has ? target : null} goalLabel=${target ? `${isProtein ? 'Goal' : def.limit ? 'Limit' : 'Daily value'} ${fmtW(target)} ${def.unit}` : ''} limit=${Boolean(def.limit)} />
-      ${has && html`<div class="legend"><span><i style=${`background:${tc(color)};opacity:.45`}></i>Each day</span><span><i style=${`background:${tc(color)}`}></i>7-day trend</span></div>`}
+      <${DayChart} label=${`${def.label} per day with 7-day trend`} points=${has ? s.pts : []} trend=${s.trend} trendLo=${s.trendLo} trendHi=${s.trendHi} from=${from} to=${to} color=${color} goal=${has ? target : null} goalLabel=${target ? `${isProtein ? 'Goal' : def.limit ? 'Limit' : 'Daily value'} ${fmtW(target)} ${def.unit}` : ''} limit=${Boolean(def.limit)} />
+      ${has && html`<${ChartLegend} color=${color} s=${s} />`}
     </section>
     ${has && html`<div class="grid3">
       <div class="mini" style="background:var(--card);padding:12px"><span class="k">Highest day</span><span class="v num">${fmtN(Math.max(...vals), def)}</span><span class="small faint">${def.unit}</span></div>
@@ -672,6 +717,7 @@ function titleOf(p) {
     case 'training': return 'Training load';
     case 'muscles': return 'Muscles';
     case 'cardio': return 'Cardio';
+    case 'steps': return 'Steps';
     case 'climbing': return 'Climbing';
     case 'fingers': return 'Finger training';
     default: return 'Stats';
@@ -715,6 +761,7 @@ export function StatsView() {
     case 'training': body = html`<${TrainingPage} ...${ctx} />`; break;
     case 'muscles': body = html`<${MusclesPage} ...${ctx} />`; break;
     case 'cardio': body = html`<${CardioPage} ...${ctx} />`; break;
+    case 'steps': body = html`<${StepsPage} ...${ctx} />`; break;
     case 'climbing': body = html`<${ClimbingPage} ...${ctx} />`; break;
     case 'fingers': body = html`<${FingersPage} ...${ctx} />`; break;
     default: body = html`<${Home} ...${ctx} />`;

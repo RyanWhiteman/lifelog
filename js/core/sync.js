@@ -5,6 +5,12 @@
 import * as store from './store.js';
 import * as auth from './auth.js';
 
+// A step run just before unsent changes are collected (the app uses it to refresh the per-day summaries).
+let prePush = null;
+export function beforePush(fn) {
+  prePush = fn;
+}
+
 let timer = null;
 let running = false;
 let started = false;
@@ -42,6 +48,7 @@ export async function syncNow() {
   state.status = 'syncing';
   emit();
   try {
+    if (prePush) await prePush().catch(() => {});
     const dirty = store.dirtyRecords();
     const BATCH = 150;
     let res = null;

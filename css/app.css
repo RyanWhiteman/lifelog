@@ -450,3 +450,9 @@ svg text { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   svg .draw { stroke-dashoffset: 0; }
 }
+
+/* ---------- estimate ranges ---------- */
+.est-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto minmax(0, 1.25fr); gap: 8px; align-items: center; }
+.est-lbl { font-size: 13px; font-weight: 600; }
+.est-row .qa-field { height: 46px; padding: 0 10px; }
+.est-row .qa-field input { font-size: 19px; }

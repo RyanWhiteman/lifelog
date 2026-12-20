@@ -32,6 +32,14 @@ In each account's spreadsheet there is one tab per type, with columns `id | date
 ```
 Use `"since": 0` to read everything back (or the last `serverTime` to read only changes). The phone picks changes up on its next sync.
 
+## Conventions every record follows (and every future integration should too)
+- Ids are predictable for one-per-day things (`w:<date>`, `steps:<date>`, `ses:<date>`, `daily:<date>`), so a re-import overwrites instead of duplicating. Everything else gets a random id.
+- `date` is the LifeLog day (`YYYY-MM-DD`, the day starts at 3 am local). Definitions (food, habit, exercise, meal) have no date.
+- `source` (added 3.1) says where a value came from: `manual`, `quick add`, `saved food`, `one-off`, `meal`, or an integration name such as `apple-health` / `google-calendar`. Integrations also set `externalId` (the id in the other system) and `importedAt` (ms). Records without `source` are manual.
+- Uncertain numbers keep the best guess in the normal field and the range next to it: `n.calories` + `nMin.calories` / `nMax.calories`, with `estimate: true` on the record.
+- Never delete rows from the sheet; deleted records have `deleted` 1. Never rename a field; add a new one.
+- See `DATA.md` for how to analyse the data and how to add an integration.
+
 ## Types
 
 ### Nutrition
@@ -40,6 +48,7 @@ Use `"since": 0` to read everything back (or the last `serverTime` to read only 
 - **meal** (definition, added 2.2.0): a combo of saved foods. `name`, `items` (`[{foodId, name, grams}]`, the whole recipe), `servings` (how many servings the recipe makes, default 1), `ingredients` (readable text, e.g. `Rice (200 g), Chicken (150 g)`, so the sheet shows it), `n` and `grams` (totals for the whole recipe when saved; the app recalculates from the current food presets when logging), optional `photoId`.
 - **foodlog** (dated): something eaten. `foodId` (or null for a one-off), `name`, `grams`, `n` (nutrients for the amount eaten, frozen at the time so editing a preset never changes history). A logged meal also has `mealId`, `servings`, `items` (ingredients with the grams actually eaten) and `ingredients` (readable text); its `foodId` is null.
   Added in 3.0: `portion` (multiples of the food's label amount, used to add nutrients learned later), `gramsUnknown` + `servings` for serving-based foods (`grams` is 0), and `quick: true` for a home-screen quick add (name `Quick add`, only calories and protein, `grams` 0). Day totals = frozen `n` plus any nutrient missing from `n` that the saved food now has (`logNutrients()`), so past days gain vitamins when a food is researched.
+  Added in 3.1: `brand` (brand or restaurant) and `notes` (portion, how it was made) on foods and copied onto their logs, so a later research pass can find the exact product or menu item; `source`; and estimates: `nMin` / `nMax` (low and high for `calories` and/or `protein`) plus `estimate: true` on foods, meals' logs, quick adds and logs of estimated foods. `n` holds the midpoint.
 - **photo**: `b64` (small JPEG data URL, under ~30 KB).
 
 Nutrient keys (`n.*`): `calories` (kcal), `protein`, `carbs`, `fat`, `fiber`, `sugar`, `addedSugar`, `satFat`, `transFat` (g), `cholesterol`, `sodium`, `potassium`, `calcium`, `iron`, `magnesium`, `vitaminC` (mg), `vitaminD` (mcg).
@@ -47,10 +56,15 @@ Added in 3.0: `monoFat`, `polyFat` (g), `zinc`, `phosphorus`, `vitaminE`, `thiam
 
 ### Body
 - **weight** (dated), id `w:<date>`: `lb`.
+- **steps** (dated, added 3.1), id `steps:<date>`: `count`, `source` (`manual`, or the integration that filled it). Goal: setting `stepGoal` (default 10000).
+
+### Daily summary (added 3.1)
+- **daily** (dated), id `daily:<date>`: one flat row per day, made by the app from everything else (`dailySummary()` in `js/domain.js`); the easiest tab to analyse. Fields: `v` (summary version), `weekday`, `calories`, `caloriesLow`, `caloriesHigh` (only when that day had estimates), `protein`, `proteinLow`, `proteinHigh`, `proteinGoal`, `carbs`, `fat`, `fiber` (only from foods with those nutrients), `foodEntries`, `quickAdds`, `weightLb`, `steps`, `habitsDone`, `habitsTotal`, `habitsMissed` (names), `plan`, `workoutMinutes`, `setsDone`, `volumeLb` (weight × reps), `exercises` (names), `climbs`, `climbSends`, `climbPeakV`, `climbMinutes`, `fingerHolds`, `runMiles`, `runMinutes`. Empty means nothing logged. Rebuilt whenever that day changes; read it, never write it.
 
 ### Habits
 - **habit** (definition): `name`, `icon`, `color`, `kind` (`single` | `count` | `auto`), `target` (times per day for `count`), `auto` (`protein` | `workout` for `kind: auto`), `autoFinger` (true = finger training on climbing days ticks one), `days` (weekdays it appears, 0 = Sunday), `order`, `archived`.
-- **habitlog** (dated), id `hl:<habitId>:<date>`: `habitId`, `count` (manual ticks that day). Automatic ticks are worked out, not stored: protein from `foodlog` vs the protein goal, workout from `session`/`set`/`run`, finger from `fingerset`.
+  Since 3.1 nothing ticks itself: `manualFrom` (date) means the habit is ticked by hand from that day on. Old `auto` habits behave as single ticks; days before `manualFrom` keep their automatic ticks so history doesn't change.
+- **habitlog** (dated), id `hl:<habitId>:<date>`: `habitId`, `count` (manual ticks that day). Automatic ticks before `manualFrom` were worked out, not stored: protein from `foodlog` vs the protein goal, workout from `session`/`set`/`run`, finger from `fingerset`.
 
 ### Training
 - **exercise** (definition): `name`, `region` (`chest` | `back` | `shoulders` | `arms` | `legs` | `core`, for strength stats), `group` (split: `push` | `pull` | `legs`), `kind` (`weight` | `dumbbell` (weight of one dumbbell) | `weighted_bw` (added weight; body weight counted in strength estimates) | `bodyweight`), `sets`, `repMin`, `repMax`, `increment` (lb). Optional: `custom` (true = typed in from the Workout tab), `needsReview` (true = individual muscles not researched yet; listed in the sheet's `exercise` tab for that), `addedOn` (date), `muscles` (`{primary:[keys], secondary:[keys], note}` using keys from `js/muscles.js`; overrides the built-in catalog), `regionFix` (internal: one-time Face Pulls → back fix applied).

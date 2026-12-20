@@ -154,7 +154,9 @@ export function MiniBars({ values, color = '#30D158', width = 110, height = 34 }
 
 // One value per day: soft bars for each day (weekly averages on long ranges) with a solid trend
 // line (7-day average) on the same scale, plus an optional goal / daily-value line.
-export function DayChart({ points, from, to, color = '#30D158', height = 170, width = 338, label, goal, goalLabel, limit = false, trend, fmt = fmtTick }) {
+// Points may carry lo / hi (an estimate range): the bar is solid up to lo and grey from lo to hi,
+// and the trend line gets a grey band between the 7-day averages of the lows and highs.
+export function DayChart({ points, from, to, color = '#30D158', height = 170, width = 338, label, goal, goalLabel, limit = false, trend, trendLo, trendHi, fmt = fmtTick }) {
   const W = width;
   const H = height;
   const padT = 14;
@@ -169,15 +171,17 @@ export function DayChart({ points, from, to, color = '#30D158', height = 170, wi
     const m = new Map();
     for (const p of pts) {
       const k = day.addDays(from, Math.floor(day.daysBetween(from, p.date) / 7) * 7);
-      const b = m.get(k) || { date: k, sum: 0, n: 0 };
+      const b = m.get(k) || { date: k, sum: 0, lo: 0, hi: 0, n: 0 };
       b.sum += p.value;
+      b.lo += p.lo ?? p.value;
+      b.hi += p.hi ?? p.value;
       b.n++;
       m.set(k, b);
     }
-    bars = [...m.values()].map((b) => ({ date: b.date, value: b.sum / b.n }));
+    bars = [...m.values()].map((b) => ({ date: b.date, value: b.sum / b.n, lo: b.lo / b.n, hi: b.hi / b.n }));
   }
   const tr = trend || [];
-  const top = Math.max(...bars.map((b) => b.value), ...tr.map((p) => p.value), goal || 0, 1e-9) * 1.12;
+  const top = Math.max(...bars.map((b) => Math.max(b.value, b.hi ?? 0)), ...tr.map((p) => p.value), ...(trendHi || []).map((p) => p.value), goal || 0, 1e-9) * 1.12;
   const ticks = niceTicks(0, top, 3).filter((t) => t > 0);
   const X = (d) => ((W - padR) * day.daysBetween(from, d)) / Math.max(1, span - (weekly ? 0 : 1) + (weekly ? 0 : 1));
   const slot = (W - padR) / (weekly ? span / 7 : span);
@@ -186,10 +190,25 @@ export function DayChart({ points, from, to, color = '#30D158', height = 170, wi
   const col = tc(color);
   const tx = (d) => X(d) + (weekly ? 0 : slot / 2);
   const trPts = tr.filter((p) => p.date >= from && p.date <= to);
+  // grey band around the trend where some days were estimates
+  const lo = (trendLo || []).filter((p) => p.date >= from && p.date <= to);
+  const hi = (trendHi || []).filter((p) => p.date >= from && p.date <= to);
+  const anyRange = hi.some((p, i) => lo[i] && p.value - lo[i].value > 0.5);
+  const band = anyRange && lo.length === hi.length ? [...hi.map((p) => `${tx(p.date).toFixed(1)},${Y(p.value).toFixed(1)}`), ...lo.slice().reverse().map((p) => `${tx(p.date).toFixed(1)},${Y(p.value).toFixed(1)}`)].join(' ') : '';
   return html`<svg width="100%" viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${label} style="overflow:visible">
     ${ticks.map((t) => html`<line x1="0" x2=${W - padR + 4} y1=${Y(t)} y2=${Y(t)} style=${GRID} stroke-width="0.5" /><text x=${W} y=${Y(t) + 4} text-anchor="end" font-size="11" style=${LAB}>${fmt(t)}</text>`)}
     <line x1="0" x2=${W - padR + 4} y1=${Y(0)} y2=${Y(0)} style=${GRID} stroke-width="0.5" />
-    ${bars.map((b, i) => html`<rect class="grow" style=${`animation-delay:${Math.min(i * 10, 350)}ms`} x=${X(b.date) + (slot - bw) / 2} y=${Y(b.value)} width=${bw} height=${Math.max(0, Y(0) - Y(b.value))} rx=${Math.min(3.5, bw / 2)} fill=${col} opacity=${trPts.length > 1 ? 0.38 : 0.9}><title>${day.pretty(b.date)}: ${fmt(b.value)}</title></rect>`)}
+    ${band.length > 1 && html`<polygon class="fade-in" points=${band} style="fill:var(--text);stroke:var(--text)" stroke-width="1" stroke-linejoin="round" opacity="0.22" />`}
+    ${bars.map((b, i) => {
+      const ranged = b.hi != null && b.hi - (b.lo ?? b.value) > 0.5;
+      const solidTop = ranged ? b.lo : b.value;
+      const x = X(b.date) + (slot - bw) / 2;
+      const tip = ranged ? `${day.pretty(b.date)}: ${fmt(b.lo)}–${fmt(b.hi)} (estimate)` : `${day.pretty(b.date)}: ${fmt(b.value)}`;
+      return html`<g class="grow" style=${`animation-delay:${Math.min(i * 10, 350)}ms`}>
+        <rect x=${x} y=${Y(solidTop)} width=${bw} height=${Math.max(0, Y(0) - Y(solidTop))} rx=${Math.min(3.5, bw / 2)} fill=${col} opacity=${trPts.length > 1 ? 0.38 : 0.9}><title>${tip}</title></rect>
+        ${ranged && html`<rect x=${x} y=${Y(b.hi)} width=${bw} height=${Math.max(1.5, Y(solidTop) - Y(b.hi))} rx=${Math.min(3.5, bw / 2)} style="fill:var(--text)" opacity="0.55"><title>${tip}</title></rect>`}
+      </g>`;
+    })}
     ${goal != null && html`<line x1="0" x2=${W - padR} y1=${Y(goal)} y2=${Y(goal)} style=${`stroke:${limit ? 'var(--red)' : 'var(--text)'}`} stroke-dasharray="3 4" stroke-width="1" opacity="0.55" /><text x="0" y=${Y(goal) - 5} font-size="11" font-weight="600" style=${LAB}>${goalLabel || ''}</text>`}
     ${trPts.length > 1 && html`<polyline class="draw" pathLength="1" points=${trPts.map((p) => `${tx(p.date).toFixed(1)},${Y(p.value).toFixed(1)}`).join(' ')} fill="none" stroke=${col} stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
       <circle class="fade-in" cx=${tx(trPts[trPts.length - 1].date)} cy=${Y(trPts[trPts.length - 1].value)} r="4.5" fill=${col} style="stroke:var(--card)" stroke-width="2" />`}

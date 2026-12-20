@@ -1,0 +1,54 @@
+# LifeLog data guide (for analysis and integrations)
+
+Written for whoever works on this data next, person or model. `SCHEMA.md` is the field list; this
+file is how to use it.
+
+## Where to read
+Each account has its own Google spreadsheet, `LifeLog data - <username>`, with one tab per record
+type. Skip rows where `deleted` is 1. `_json` is the exact record; the other columns are readable
+copies (one level of nesting flattened, e.g. `n.protein`, `nMin.calories`).
+
+Start with the **`daily`** tab: one row per day with calories, protein (and their estimate ranges),
+macros, weight, steps, habits done, workout length, sets, volume, climbing and runs. It needs no
+joins. Go to the detailed tabs only for what it doesn't hold:
+
+| Question | Tab | Notes |
+|---|---|---|
+| What exactly was eaten | `foodlog` | `name`, `brand`, `notes`, `n.*`, `nMin.*`/`nMax.*`, `source` |
+| Saved foods and what needs research | `food` | `needsReview` TRUE = only calories and protein known |
+| Strength over time | `set` + `exercise` | done sets only; `weight` is one dumbbell for dumbbell moves, added weight for weighted body-weight moves |
+| Habit by habit | `habitlog` + `habit` | ticks by hand; days before `manualFrom` were automatic (see SCHEMA) |
+| Climbing detail | `climb`, `climbsession` | V-grade, sent, location |
+| Finger training | `fingerset` | per hand, per grip |
+
+## Rules that keep analysis honest
+- **Day boundary is 3 am local.** A 1 am snack belongs to the day before.
+- **Estimates:** `calories`/`protein` are midpoints when the user gave a range. Use `caloriesLow`/`caloriesHigh`
+  (daily) or `nMin`/`nMax` (foodlog) to show uncertainty; don't present midpoints as exact.
+- **Coverage:** quick adds have only calories and protein. Carbs, fat, vitamins and minerals come from
+  saved foods, so they undercount days with many quick adds (`quickAdds` in `daily`). Say so.
+- **Researched nutrients** in `js/foodfacts.js` are applied by the app, not written to the sheet's
+  `foodlog` rows. The `daily` row includes them (it is rebuilt when a day changes); for an exact
+  per-food breakdown use the app's `logNutrients()` or apply `FOOD_FACTS` yourself.
+- **Empty is not zero.** No weight row = not weighed. No `steps` = not logged.
+- **Strength:** compare an exercise with itself (estimated 1RM, Epley: `w × (1 + reps/30)`; add body
+  weight for `weighted_bw`). The app's strength index sets each exercise's start of range to 100.
+
+## Research passes (done by Claude in this repo, when the owner asks)
+1. **Foods:** rows in `food` with `needsReview` TRUE. Use `name` + `brand` + `notes` to find the exact
+   product label or restaurant nutrition page; fall back to USDA FoodData Central. Add the values to
+   `FOOD_FACTS` in `js/foodfacts.js` (format at the top of that file). Every logged day picks them up.
+2. **Exercises:** rows in `exercise` with `needsReview` TRUE. Add primary/secondary muscles to
+   `CATALOG` in `js/muscles.js` and set `region`; clear `needsReview` with a migration in `seed.js`.
+
+## Adding an integration (Apple Health steps, Google Calendar tasks, …)
+Write ordinary records; the app and the sheet need no changes to show them.
+- Use the predictable id for one-per-day values so re-imports overwrite: `steps:<date>`, `w:<date>`.
+- Set `source` to the integration's name, `externalId` to the other system's id, `importedAt` to the
+  time in ms. Never overwrite a record whose `source` is `manual` unless the user asked.
+- New kinds of data get a new record type (e.g. `task` with `title`, `due`, `done`, `source`,
+  `externalId`); add it to `SCHEMA.md`, and a field to `dailySummary()` if it belongs in the day row
+  (bump `DAILY_V` so old rows are rebuilt).
+- Paths in: the Apps Script `sync` action (see SCHEMA.md "Reading or writing from another app or
+  agent"), or a small importer in the app that calls `store.put()`. An iPhone Shortcut can POST steps
+  from Apple Health to the Apps Script URL with a signed-in token.

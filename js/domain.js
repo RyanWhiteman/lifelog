@@ -113,6 +113,55 @@ export function logNutrients(l) {
   return n;
 }
 
+// ---------- Estimates ----------
+// When you're unsure you can give a low and a high number. `n` keeps the midpoint (so every total
+// still works), and `nMin` / `nMax` keep the two ends for the nutrients that had a range.
+export const RANGE_KEYS = ['calories', 'protein'];
+const toNum = (v) => Number(String(v ?? '').replace(',', '.'));
+export function estimate(a, b) {
+  const x = toNum(a);
+  const y = toNum(b);
+  if (!(x > 0) && !(y > 0)) return null;
+  if (x > 0 && y > 0 && x !== y) {
+    const lo = Math.min(x, y);
+    const hi = Math.max(x, y);
+    return { v: (lo + hi) / 2, lo, hi };
+  }
+  return { v: x > 0 ? x : y };
+}
+// Range of a saved food scaled to an amount: {} or { nMin, nMax, estimate: true }.
+export function rangeFor(food, grams) {
+  if (!food?.nMin && !food?.nMax) return {};
+  const f = grams / (Number(food.per) || 100);
+  const scale = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, round(Number(v) * f, k === 'calories' ? 0 : 1)]));
+  return { nMin: scale(food.nMin), nMax: scale(food.nMax), estimate: true };
+}
+// [low, high] of one log entry for a nutrient (the same number twice when it was exact).
+export function logRange(l, key, n = logNutrients(l)) {
+  const v = Number(n[key]) || 0;
+  return [l.nMin?.[key] != null ? Number(l.nMin[key]) : v, l.nMax?.[key] != null ? Number(l.nMax[key]) : v];
+}
+let rangeCache = { ver: -1, map: new Map() };
+export function dayRange(date) {
+  const ver = store.version();
+  if (rangeCache.ver !== ver) rangeCache = { ver, map: new Map() };
+  const hit = rangeCache.map.get(date);
+  if (hit) return hit;
+  const out = {};
+  for (const k of RANGE_KEYS) out[k] = { lo: 0, hi: 0, est: false };
+  for (const r of store.onDate('foodlog', date)) {
+    const n = logNutrients(r.data);
+    for (const k of RANGE_KEYS) {
+      const [lo, hi] = logRange(r.data, k, n);
+      out[k].lo += lo;
+      out[k].hi += hi;
+      if (hi > lo) out[k].est = true;
+    }
+  }
+  rangeCache.map.set(date, out);
+  return out;
+}
+
 let totalsCache = { ver: -1, map: new Map() };
 export function dayTotals(date) {
   const ver = store.version();
@@ -134,9 +183,22 @@ export function nutrientDays(key, from, to) {
     const logs = store.onDate('foodlog', d);
     if (!logs.length) continue;
     const t = dayTotals(d);
-    out.push({ date: d, value: round(t[key] || 0, 2) });
+    const p = { date: d, value: round(t[key] || 0, 2) };
+    if (RANGE_KEYS.includes(key)) {
+      const r = dayRange(d)[key];
+      p.lo = round(r.lo, 1);
+      p.hi = round(r.hi, 1);
+    }
+    out.push(p);
   }
   return out;
+}
+
+// ======================= Steps =======================
+export const stepsOn = (date) => Number(store.data(`steps:${date}`)?.count) || 0;
+export const stepGoal = () => Number(store.setting('stepGoal', 10000)) || 0;
+export function stepDays(from, to) {
+  return store.between('steps', from, to).filter((r) => Number(r.data.count) > 0).map((r) => ({ date: r.date, value: Number(r.data.count) })).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
 export function nutrientCoverage(key, from, to) {
@@ -456,23 +518,31 @@ export function fingerAutoDone(date) {
   return Boolean(plan.finger) && fingerSets(date).some((s) => s.done);
 }
 
+// A habit with `manualFrom` set is ticked by hand from that date on. Days before it keep the
+// automatic ticks they had (protein goal reached, workout finished, finger training logged), so
+// history and streaks don't change. All habits have been manual since 3.1.
 export function habitStatus(habit, date) {
   const h = habit.data;
   const target = Math.max(1, Number(h.target) || 1);
   const manual = Number(store.data(habitLogId(habit.id, date))?.count) || 0;
-  if (h.kind === 'auto' && h.auto === 'protein') {
-    const goal = proteinGoal(date);
-    const p = dayTotals(date).protein || 0;
-    return { kind: 'auto', done: goal > 0 && p >= goal, progress: goal ? Math.min(1, p / goal) : 0, label: `${Math.round(p)} / ${goal} g`, title: `${h.name} ${goal} g` };
-  }
-  if (h.kind === 'auto' && h.auto === 'workout') {
+  const byHand = Boolean(h.manualFrom) && date >= h.manualFrom;
+  if (h.kind === 'auto' && !byHand) {
+    if (h.auto === 'protein') {
+      const goal = proteinGoal(date);
+      const p = dayTotals(date).protein || 0;
+      return { kind: 'auto', done: goal > 0 && p >= goal, progress: goal ? Math.min(1, p / goal) : 0, label: `${Math.round(p)} / ${goal} g`, title: `${h.name} ${goal} g` };
+    }
     const w = workoutProgress(date);
     const plan = scheduleFor(date);
     return { kind: 'auto', done: w.done, progress: w.progress, label: w.label, title: `${h.name} · ${plan.name.replace(/ Day$/, '')}` };
   }
-  const auto = h.autoFinger && fingerAutoDone(date) ? 1 : 0;
+  const auto = h.autoFinger && !byHand && fingerAutoDone(date) ? 1 : 0;
   const count = Math.min(target, manual + auto);
-  return { kind: h.kind === 'single' ? 'single' : 'count', count, manual, auto, target, done: count >= target, progress: count / target, autoAvailable: Boolean(h.autoFinger && scheduleFor(date).finger), title: h.name };
+  // a hint (never a tick) for habits tied to a number you can see elsewhere
+  let hint = null;
+  if (h.kind === 'auto' && h.auto === 'protein') hint = `${Math.round(dayTotals(date).protein || 0)} / ${proteinGoal(date)} g so far`;
+  if (h.kind === 'auto' && h.auto === 'workout') hint = scheduleFor(date).name;
+  return { kind: h.kind === 'count' ? 'count' : 'single', count, manual, auto, target, done: count >= target, progress: count / target, autoAvailable: Boolean(h.autoFinger && !byHand && scheduleFor(date).finger), title: h.name, hint };
 }
 
 export async function bumpHabit(habit, date, delta) {
@@ -587,6 +657,9 @@ export function exercisesForDay(date) {
 // ======================= Meals (food combos) =======================
 export function mealTotals(items) {
   const n = {};
+  const lo = {};
+  const hi = {};
+  const est = new Set();
   let grams = 0;
   for (const it of items) {
     const food = it.foodId ? store.data(it.foodId) : null;
@@ -594,8 +667,17 @@ export function mealTotals(items) {
     grams += g;
     const part = food ? nutrientsFor(food, g) : it.n || {};
     for (const [k, v] of Object.entries(part)) n[k] = round((n[k] || 0) + Number(v || 0), k === 'calories' ? 0 : 2);
+    const r = food ? rangeFor(food, g) : {};
+    for (const k of RANGE_KEYS) {
+      const v = Number(part[k]) || 0;
+      lo[k] = (lo[k] || 0) + (r.nMin?.[k] ?? v);
+      hi[k] = (hi[k] || 0) + (r.nMax?.[k] ?? v);
+      if (r.nMin?.[k] != null || r.nMax?.[k] != null) est.add(k);
+    }
   }
-  return { n, grams };
+  // range: only for nutrients where some ingredient was an estimate
+  const range = est.size ? { nMin: Object.fromEntries([...est].map((k) => [k, round(lo[k], 1)])), nMax: Object.fromEntries([...est].map((k) => [k, round(hi[k], 1)])), estimate: true } : {};
+  return { n, grams, range };
 }
 
 export function ingredientsText(items) {
@@ -708,4 +790,77 @@ export function personalBest(exId) {
   let heavy = null;
   for (const x of h) for (const s of x.sets) if (!heavy || (Number(s.weight) || 0) > heavy.weight) heavy = { weight: Number(s.weight) || 0, reps: s.reps, date: x.date };
   return { e1rm: best.e1rm, date: best.date, heavy, sessions: h.length };
+}
+
+// ======================= One row per day (for analysis and future integrations) =======================
+// A `daily` record (id `daily:<date>`) is a plain summary of everything logged that day, so the
+// `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
+// detailed records whenever that day changes; never edit it by hand, and never treat it as the
+// source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
+export const DAILY_V = 1;
+export function dailySummary(date) {
+  const t = dayTotals(date);
+  const rg = dayRange(date);
+  const logs = store.onDate('foodlog', date);
+  const habits = habitsFor(date);
+  const plan = scheduleFor(date);
+  const ses = store.data(`ses:${date}`);
+  const sets = store.onDate('set', date).filter((s) => s.data.done);
+  const climbs = store.onDate('climb', date);
+  const sent = climbs.filter((c) => c.data.sent && c.data.grade != null).map((c) => Number(c.data.grade));
+  const run = store.data(`run:${date}`);
+  const r1 = (v) => (v == null ? null : round(Number(v), 1));
+  const out = {
+    v: DAILY_V,
+    weekday: day.DAY_SHORT[day.weekday(date)],
+    calories: logs.length ? Math.round(t.calories || 0) : null,
+    caloriesLow: rg.calories.est ? Math.round(rg.calories.lo) : null,
+    caloriesHigh: rg.calories.est ? Math.round(rg.calories.hi) : null,
+    protein: logs.length ? r1(t.protein || 0) : null,
+    proteinLow: rg.protein.est ? r1(rg.protein.lo) : null,
+    proteinHigh: rg.protein.est ? r1(rg.protein.hi) : null,
+    proteinGoal: proteinGoal(date),
+    carbs: t.carbs != null ? r1(t.carbs) : null,
+    fat: t.fat != null ? r1(t.fat) : null,
+    fiber: t.fiber != null ? r1(t.fiber) : null,
+    foodEntries: logs.length,
+    quickAdds: logs.filter((l) => l.data.quick).length,
+    weightLb: store.data(`w:${date}`) ? Number(store.data(`w:${date}`).lb) : null,
+    steps: stepsOn(date) || null,
+    habitsDone: habits.filter((h) => habitStatus(h, date).done).length,
+    habitsTotal: habits.length,
+    habitsMissed: habits.filter((h) => !habitStatus(h, date).done).map((h) => h.data.name).join(', '),
+    plan: plan.name,
+    workoutMinutes: ses?.durationMs ? Math.round(ses.durationMs / 60000) : null,
+    setsDone: sets.length,
+    volumeLb: Math.round(sets.reduce((a, s) => a + (Number(s.data.weight) || 0) * (Number(s.data.reps) || 0), 0)),
+    exercises: [...new Set(sets.map((s) => store.data(s.data.exerciseId)?.name).filter(Boolean))].join(', '),
+    climbs: climbs.length,
+    climbSends: sent.length,
+    climbPeakV: sent.length ? Math.max(...sent) : null,
+    climbMinutes: store.data(`cs:${date}`)?.durationMs ? Math.round(store.data(`cs:${date}`).durationMs / 60000) : null,
+    fingerHolds: fingerSets(date).filter((s) => s.done).length,
+    runMiles: run?.distance ? Number(run.distance) : null,
+    runMinutes: run?.durationSec ? r1(run.durationSec / 60) : null,
+  };
+  return out;
+}
+
+// Rebuild the daily rows for these dates (or for every date that has unsent changes).
+export async function refreshDaily(dates) {
+  const list = dates || [...new Set(store.dirtyRecords().filter((r) => r.date && r.type !== 'daily').map((r) => r.date))];
+  let n = 0;
+  for (const date of list) {
+    try {
+      const next = dailySummary(date);
+      const prev = store.data(`daily:${date}`);
+      if (JSON.stringify(prev) !== JSON.stringify(next)) {
+        await store.put('daily', next, { id: `daily:${date}`, date, merge: false });
+        n++;
+      }
+    } catch (e) {
+      console.warn('daily summary failed for', date, e);
+    }
+  }
+  return n;
 }

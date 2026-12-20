@@ -5,9 +5,11 @@ import * as auth from './core/auth.js';
 import * as day from './core/day.js';
 import { needsSetup, migrate } from './seed.js';
 import { Icon, Toaster, haptic, applyTheme, useTheme, hapticEverywhere } from './ui/common.js';
+import * as D from './domain.js';
 
 applyTheme();
 hapticEverywhere();
+sync.beforePush(() => D.refreshDaily());
 import { TodayView } from './ui/today.js';
 import { WorkoutView, RestBar } from './ui/workout.js';
 import { StatsView } from './ui/stats.js';
