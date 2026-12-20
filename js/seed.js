@@ -5,6 +5,8 @@ import * as day from './core/day.js';
 import * as D from './domain.js';
 import * as auth from './core/auth.js';
 import { isOwner } from './config.js';
+import { factsFor } from './foodfacts.js';
+import { musclesFor } from './muscles.js';
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 // Fixed ids, so two devices that both start fresh end up with the same records, not duplicates.
@@ -189,6 +191,18 @@ export async function migrate() {
       }
       await store.setSetting('misc34', true);
     }
+  }
+  // 3.4.2: rename decline sit ups (same record, so history stays)
+  const ds = store.get('ex_weighted-decline-sit-ups');
+  if (ds && !ds.deleted && ds.data.name === 'Weighted Decline Sit Ups') await store.put('exercise', { name: 'Weighted Twisting Decline Sit Ups' }, { id: ds.id });
+  // Research passes: a food with researched facts (js/foodfacts.js) or an exercise with researched
+  // muscles (js/muscles.js) comes off the needsReview list in the sheet.
+  for (const r of store.all('food')) {
+    const facts = factsFor(r.data.name);
+    if (facts && r.data.needsReview !== false) await store.put('food', { needsReview: false, researchedAs: facts.matchedAs || '', researchSource: facts.source || '', researchedOn: day.today() }, { id: r.id });
+  }
+  for (const r of store.all('exercise')) {
+    if (r.data.needsReview && musclesFor(r.data)) await store.put('exercise', { needsReview: false, region: D.regionOf({ ...r.data, region: null }) }, { id: r.id });
   }
   // 3.4.1: the owner asked to delete everything before Dec 20, 2026 (yesterday's workout and the
   // habits it marked missed). Fixed date, runs once; deleted rows stay in the sheet marked deleted.

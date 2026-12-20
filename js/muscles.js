@@ -51,6 +51,9 @@ const CATALOG = {
   rdl: { primary: ['hamstrings', 'glutes'], secondary: ['erectors', 'adductors', 'forearms'], note: 'A hip hinge: hamstrings and glutes, with the lower back holding a neutral spine.' },
   'leg curl': { primary: ['hamstrings'], secondary: ['gastrocnemius'], note: 'Knee flexion isolates the hamstrings; the gastrocnemius assists.' },
   'leg extension': { primary: ['quads'], secondary: [], note: 'Isolates the quadriceps, especially the rectus femoris.' },
+  'weighted twisting decline sit ups': { primary: ['abs', 'obliques'], secondary: ['hip_flexors'], note: 'The twist brings the obliques in alongside the abs; hip flexors help on the way up.' },
+  'twisting decline sit ups': { primary: ['abs', 'obliques'], secondary: ['hip_flexors'], note: 'The twist brings the obliques in alongside the abs; hip flexors help on the way up.' },
+  jump: { primary: ['quads', 'glutes', 'gastrocnemius'], secondary: ['soleus', 'hamstrings', 'abs'], note: 'Jumping is a triple extension: hips (glutes), knees (quads) and ankles (calves) drive you up together.' },
   'seated calf raises': { primary: ['soleus'], secondary: ['gastrocnemius'], note: 'With knees bent the gastrocnemius is slack, so the soleus carries the load.' },
 };
 

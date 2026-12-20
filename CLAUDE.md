@@ -52,4 +52,5 @@ Deploy › Manage deployments › pencil › Version: New version › Deploy. Th
 - Runs are optional add-ons (typed time/distance/incline, no timer); stretch has a timer and notes. Finishing a workout stops all timers (`stopAllTimers`).
 - Nutrition targets come from `targetFor()` (profile: man, 20, 5'10"). Stats default range is 1W. The app blocks zoom; keep inputs at 16px or more.
 - Everything is timestamped by `store.put()` (`loggedAt`, `loggedAtMs`, `editedAt`); never bypass it. New counted things keep per-tap `times` (`D.tapTimes`); new kinds of entries should be added to `dayEvents()` so they appear in the log book (Today › Log book).
+- Research pass ("do the research"): the full procedure and the sheet link are in `DATA.md` › Research passes. Facts go in `js/foodfacts.js` / `js/muscles.js`; the migration clears `needsReview` by itself.
 - Foods log by servings or grams (`logBy`, remembered per food); show amounts in the unit they were logged in.

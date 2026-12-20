@@ -761,7 +761,7 @@ export const UPPER = ['chest', 'back', 'shoulders', 'arms'];
 
 export function guessRegion(name = '') {
   const s = name.toLowerCase();
-  if (/leg|squat|lunge|rdl|deadlift|calf|calves|hip thrust|glute|hamstring|quad|step ?up/.test(s)) return 'legs';
+  if (/leg|squat|lunge|rdl|deadlift|calf|calves|hip thrust|glute|hamstring|quad|step ?up|jump/.test(s)) return 'legs';
   if (/sit ?up|crunch|\bab(s|\b)|core|plank|toe.?to|knee raise|leg raise|hollow|russian twist/.test(s)) return 'core';
   if (/face ?pull|rear ?delt|reverse fl/.test(s)) return 'back';
   if (/shoulder|delt|lateral|raise|overhead|ohp|military|arnold|shrug/.test(s)) return 'shoulders';
