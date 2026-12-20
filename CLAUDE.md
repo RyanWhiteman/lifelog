@@ -33,3 +33,8 @@ Deploy › Manage deployments › pencil › Version: New version › Deploy. Th
 - Weights are in pounds; dumbbell exercises log the weight of one dumbbell.
 - Typed-but-uncommitted inputs inside screens that re-render every second (timers) must use `defaultValue` with a `key`, not `value`, or the text gets wiped.
 - `js/config.js` holds the owner's server URL; don't remove it.
+- The owner's personal routine (`seedExample` in `js/seed.js`) is offered only to usernames in `OWNER_USERNAMES` (`js/config.js`). Every other account starts empty. Never offer it to anyone else.
+- Workout tab: one card open at a time (accordion). Exercise badges use the body-part colours in `D.REGIONS`.
+- Exercises typed in from the Workout tab get `custom: true, needsReview: true` and the day's split as `group`. When the owner pastes his exercise list (from the `exercise` tab of his sheet, rows with `needsReview` TRUE), research each one and add it to `CATALOG` in `js/muscles.js` with primary and secondary muscles (keys from `MUSCLES`), set the right `region`, and clear `needsReview` on that record via a migration in `seed.js` (`migrate()`).
+- Muscle detail is opt-in: only on "Muscles worked" buttons and Stats › Strength › Individual muscles. Don't put it on the main screens.
+- Meals (`meal` records) are combos of saved foods; their totals are worked out from the current presets.

@@ -3,6 +3,8 @@
 import * as store from './core/store.js';
 import * as day from './core/day.js';
 import * as D from './domain.js';
+import * as auth from './core/auth.js';
+import { isOwner } from './config.js';
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 // Fixed ids, so two devices that both start fresh end up with the same records, not duplicates.
@@ -60,8 +62,14 @@ export async function seedEmpty() {
   await store.setSetting('seeded', true);
 }
 
-// Start with the example setup: push/pull/legs, climbing, finger training and these habits.
+// The owner's personal routine: push/pull/legs, climbing, finger training and these habits.
+// Only offered to the owner's account (OWNER_USERNAMES in config.js); everyone else starts empty.
+export function canUseOwnerRoutine() {
+  return isOwner(auth.current()?.username);
+}
+
 export async function seedExample() {
+  if (!canUseOwnerRoutine()) return false;
 
   let order = 0;
   for (const h of HABITS) {
@@ -71,7 +79,7 @@ export async function seedExample() {
   const ids = { push: [], pull: [], legs: [] };
   for (const group of Object.keys(EXERCISES)) {
     for (const [name, kind, sets, repMin, repMax, increment] of EXERCISES[group]) {
-      const r = await store.put('exercise', { name, kind, sets, repMin, repMax, increment, group, region: D.guessRegion(name) }, { id: `ex_${slug(name)}` });
+      const r = await store.put('exercise', { name, kind, sets, repMin, repMax, increment, group, region: D.regionOf({ name, group }) }, { id: `ex_${slug(name)}` });
       ids[group].push(r.id);
     }
   }
@@ -90,4 +98,14 @@ export async function seedExample() {
   if (!store.setting('startDate', null)) await store.setSetting('startDate', day.today());
   await store.setSetting('seeded', true);
   return true;
+}
+
+// One-off fixes to records that already hold data. Safe to run on every start.
+export async function migrate() {
+  // 2.2.0: Face Pulls count as back (pull day), not shoulders. Applied once per record.
+  for (const r of store.all('exercise')) {
+    if (/face ?pull/i.test(r.data.name || '') && r.data.region === 'shoulders' && !r.data.regionFix) {
+      await store.put('exercise', { region: 'back', regionFix: 1 }, { id: r.id });
+    }
+  }
 }

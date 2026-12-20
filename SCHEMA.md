@@ -36,7 +36,8 @@ Use `"since": 0` to read everything back (or the last `serverTime` to read only 
 
 ### Nutrition
 - **food** (definition): a preset. `name`, `per` (grams the label values are for), `n` (nutrients for `per` grams), optional `unitName` + `unitGrams` (e.g. egg = 50 g), `photoId`.
-- **foodlog** (dated): something eaten. `foodId` (or null for a one-off), `name`, `grams`, `n` (nutrients for the amount eaten, frozen at the time so editing a preset never changes history).
+- **meal** (definition, added 2.2.0): a combo of saved foods. `name`, `items` (`[{foodId, name, grams}]`, the whole recipe), `servings` (how many servings the recipe makes, default 1), `ingredients` (readable text, e.g. `Rice (200 g), Chicken (150 g)`, so the sheet shows it), `n` and `grams` (totals for the whole recipe when saved; the app recalculates from the current food presets when logging), optional `photoId`.
+- **foodlog** (dated): something eaten. `foodId` (or null for a one-off), `name`, `grams`, `n` (nutrients for the amount eaten, frozen at the time so editing a preset never changes history). A logged meal also has `mealId`, `servings`, `items` (ingredients with the grams actually eaten) and `ingredients` (readable text); its `foodId` is null.
 - **photo**: `b64` (small JPEG data URL, under ~30 KB).
 
 Nutrient keys (`n.*`): `calories` (kcal), `protein`, `carbs`, `fat`, `fiber`, `sugar`, `addedSugar`, `satFat`, `transFat` (g), `cholesterol`, `sodium`, `potassium`, `calcium`, `iron`, `magnesium`, `vitaminC` (mg), `vitaminD` (mcg).
@@ -49,9 +50,10 @@ Nutrient keys (`n.*`): `calories` (kcal), `protein`, `carbs`, `fat`, `fiber`, `s
 - **habitlog** (dated), id `hl:<habitId>:<date>`: `habitId`, `count` (manual ticks that day). Automatic ticks are worked out, not stored: protein from `foodlog` vs the protein goal, workout from `session`/`set`/`run`, finger from `fingerset`.
 
 ### Training
-- **exercise** (definition): `name`, `region` (`chest` | `back` | `shoulders` | `arms` | `legs` | `core`, for strength stats), `group` (split: `push` | `pull` | `legs`), `kind` (`weight` | `dumbbell` (weight of one dumbbell) | `weighted_bw` (added weight; body weight counted in strength estimates) | `bodyweight`), `sets`, `repMin`, `repMax`, `increment` (lb), `group`.
+- **exercise** (definition): `name`, `region` (`chest` | `back` | `shoulders` | `arms` | `legs` | `core`, for strength stats), `group` (split: `push` | `pull` | `legs`), `kind` (`weight` | `dumbbell` (weight of one dumbbell) | `weighted_bw` (added weight; body weight counted in strength estimates) | `bodyweight`), `sets`, `repMin`, `repMax`, `increment` (lb). Optional: `custom` (true = typed in from the Workout tab), `needsReview` (true = individual muscles not researched yet; listed in the sheet's `exercise` tab for that), `addedOn` (date), `muscles` (`{primary:[keys], secondary:[keys], note}` using keys from `js/muscles.js`; overrides the built-in catalog), `regionFix` (internal: one-time Face Pulls → back fix applied).
+  Body part for charts: `region` if set, else recognised from the name, else the body part of the day it was added on (push → chest, pull → back, legs → legs).
 - **set** (dated), id `set:<date>:<exerciseId>:<index>`: `exerciseId`, `idx` (0-based), `weight` (lb; added weight for body-weight moves), `reps`, `done`.
-- **session** (dated), id `ses:<date>`: workout timer. `startedAt`, `finishedAt`, `durationMs`, `plan`.
+- **session** (dated), id `ses:<date>`: workout timer. `startedAt`, `finishedAt`, `durationMs`, `plan`, `extra` (exercise ids added for that day only).
 - **run** (dated), id `run:<date>`: `durationSec`, `distance` (miles), `incline` (%), plus its own timer fields `startedAt`, `accMs`.
 - **climbsession** (dated), id `cs:<date>`: climbing timer, `durationMs`.
 - **climb** (dated): `grade` (V-scale number), `sent`, `note`, `locationId`.
@@ -69,3 +71,4 @@ Nutrient keys (`n.*`): `calories` (kcal), `protein`, `carbs`, `fat`, `fiber`, `s
 - Projection: a straight-line trend through the last 12 sessions, slowed by 25%, eight weeks ahead.
 - V-points: sum of the grades of sent climbs in a session.
 - Maintenance calories: average intake minus (7-day-average weight change × 3500 ÷ days).
+- Individual muscles (Stats › Strength › Individual muscles, only when opened): done sets per week for each muscle in `js/muscles.js`; a set counts 1 for an exercise's primary muscles and 0.5 for its secondary ones.

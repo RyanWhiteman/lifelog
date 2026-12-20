@@ -3,7 +3,7 @@ import * as store from './core/store.js';
 import * as sync from './core/sync.js';
 import * as auth from './core/auth.js';
 import * as day from './core/day.js';
-import { needsSetup } from './seed.js';
+import { needsSetup, migrate } from './seed.js';
 import { Icon, Toaster, haptic } from './ui/common.js';
 import { TodayView } from './ui/today.js';
 import { WorkoutView, RestBar } from './ui/workout.js';
@@ -94,6 +94,7 @@ function Root() {
     // Pull your data before deciding whether this is a brand-new account.
     if (!sync.lastPull()) await sync.syncNow();
     if (!auth.current()) return; // signed out during the pull
+    await migrate().catch(() => {});
     sync.start();
     setPhase(needsSetup() ? 'welcome' : 'app');
   }

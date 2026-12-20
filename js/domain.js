@@ -59,7 +59,7 @@ export function recentFoods(limit = 4) {
   const seen = new Map();
   const logs = store.all('foodlog').sort((a, b) => b.updatedAt - a.updatedAt);
   for (const l of logs) {
-    const id = l.data.foodId;
+    const id = l.data.foodId || l.data.mealId;
     if (id && !seen.has(id) && store.get(id)) seen.set(id, store.get(id));
     if (seen.size >= limit) break;
   }
@@ -304,12 +304,12 @@ export function workoutProgress(date) {
   const plan = scheduleFor(date);
   const session = store.data(`ses:${date}`);
   const run = store.data(`run:${date}`);
-  if (isRestDay(plan)) {
+  if (isRestDay(plan) && !exercisesForDay(date).length) {
     if (!plan.run) return { rest: true, done: true, progress: 1, label: 'Rest day' };
     const ran = Boolean(run && (run.durationSec || run.distance));
     return { rest: true, done: ran, progress: ran ? 1 : 0, label: ran ? 'Run logged' : 'Run planned' };
   }
-  const parts = [...plan.exercises];
+  const parts = exercisesForDay(date);
   let doneCount = parts.filter((id) => setsFor(date, id).some((s) => s.data.done)).length;
   let total = parts.length;
   if (plan.climb) {
@@ -431,15 +431,56 @@ export function guessRegion(name = '') {
   const s = name.toLowerCase();
   if (/leg|squat|lunge|rdl|deadlift|calf|calves|hip thrust|glute|hamstring|quad|step ?up/.test(s)) return 'legs';
   if (/sit ?up|crunch|\bab(s|\b)|core|plank|toe.?to|knee raise|leg raise|hollow|russian twist/.test(s)) return 'core';
-  if (/shoulder|delt|lateral|raise|face ?pull|overhead|ohp|military|arnold|shrug/.test(s)) return 'shoulders';
+  if (/face ?pull|rear ?delt|reverse fl/.test(s)) return 'back';
+  if (/shoulder|delt|lateral|raise|overhead|ohp|military|arnold|shrug/.test(s)) return 'shoulders';
   if (/pull.?up|chin.?up|\brows?\b|row$|\blats?\b|lat ?pull|pull.?down|\bback\b|deadlift/.test(s)) return 'back';
   if (/\bcurls?\b|tricep|bicep|pushdown|push.?down|skull|kickback|hammer/.test(s)) return 'arms';
   if (/press|bench|fly|flye|dip|push.?up|chest|pec/.test(s)) return 'chest';
-  return 'core';
+  return null; // unknown: falls back to the day's general body part
 }
 
+// Body part used by the charts: set by you, else recognised from the name, else the general
+// body part of the day it was added on (push = chest, pull = back, legs = legs).
+const SPLIT_REGION = { push: 'chest', pull: 'back', legs: 'legs' };
 export function regionOf(ex) {
-  return ex.region || guessRegion(ex.name);
+  return ex.region || guessRegion(ex.name) || SPLIT_REGION[ex.group] || 'core';
+}
+
+export function splitKeyOfPlan(plan) {
+  const n = (plan?.name || '').toLowerCase();
+  return n.includes('push') ? 'push' : n.includes('pull') ? 'pull' : n.includes('leg') ? 'legs' : null;
+}
+
+// Exercises shown on a day: the weekday plan plus any added just for that day.
+export function exercisesForDay(date) {
+  const plan = scheduleFor(date);
+  const extra = (store.data(`ses:${date}`)?.extra || []).filter((id) => store.get(id));
+  return [...new Set([...plan.exercises, ...extra])];
+}
+
+// ======================= Meals (food combos) =======================
+export function mealTotals(items) {
+  const n = {};
+  let grams = 0;
+  for (const it of items) {
+    const food = it.foodId ? store.data(it.foodId) : null;
+    const g = Number(it.grams) || 0;
+    grams += g;
+    const part = food ? nutrientsFor(food, g) : it.n || {};
+    for (const [k, v] of Object.entries(part)) n[k] = round((n[k] || 0) + Number(v || 0), k === 'calories' ? 0 : 1);
+  }
+  return { n, grams };
+}
+
+export function ingredientsText(items) {
+  return items.map((it) => `${it.name} (${Number(it.grams) || 0} g)`).join(', ');
+}
+
+export function searchMeals(q) {
+  const s = q.trim().toLowerCase();
+  const meals = store.all('meal');
+  if (!s) return meals.sort((a, b) => a.data.name.localeCompare(b.data.name));
+  return meals.filter((m) => m.data.name.toLowerCase().includes(s) || (m.data.ingredients || '').toLowerCase().includes(s));
 }
 
 export function splitOf(ex, exId) {
@@ -528,6 +569,7 @@ export function strengthIndex(exIds, from, to) {
 }
 
 export function exercisesIn(filter) {
+  // only exercises you actually have
   return store.all('exercise').filter((e) => filter(e.data, e.id));
 }
 

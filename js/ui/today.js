@@ -134,10 +134,113 @@ export async function saveFood(clean, photo, existingId) {
   return rec;
 }
 
+// ======================= Meals (combos) =======================
+export function MealThumb({ meal }) {
+  const photo = meal?.photoId ? store.data(meal.photoId)?.b64 : null;
+  if (photo) return html`<img class="thumb" src=${photo} alt="" />`;
+  return html`<span class="thumb" aria-hidden="true" style="background:rgba(255,159,10,0.2);color:#FF9F0A"><${Icon} name="food" size=${18} stroke="#FF9F0A" /></span>`;
+}
+
+function MacroTiles({ n, bg = 'var(--card)' }) {
+  return html`<div class="grid4">
+    <div class="mini" style=${`align-items:center;background:${bg}`}><span class="v" style="color:var(--accent)">${num(n.calories)}</span><span class="k">kcal</span></div>
+    <div class="mini" style=${`align-items:center;background:${bg}`}><span class="v" style="color:var(--protein)">${num(n.protein, 1)}g</span><span class="k">protein</span></div>
+    <div class="mini" style=${`align-items:center;background:${bg}`}><span class="v" style="color:var(--run)">${num(n.carbs, 1)}g</span><span class="k">carbs</span></div>
+    <div class="mini" style=${`align-items:center;background:${bg}`}><span class="v" style="color:#FFC53D">${num(n.fat, 1)}g</span><span class="k">fat</span></div>
+  </div>`;
+}
+
+const scaleN = (n, r) => Object.fromEntries(Object.entries(n || {}).map(([k, v]) => [k, D.round(Number(v || 0) * r, k === 'calories' ? 0 : 1)]));
+
+// Build a meal from saved foods: name + ingredients (grams each); totals are worked out.
+export function MealForm({ initial = {}, onSave, onCancel, saveLabel = 'Save meal' }) {
+  const [name, setName] = useState(initial.name || '');
+  const [items, setItems] = useState((initial.items || []).map((it) => ({ ...it })));
+  const [servings, setServings] = useState(Number(initial.servings) || 1);
+  const [q, setQ] = useState('');
+  const [newFood, setNewFood] = useState(null);
+  const found = q.trim() ? D.searchFoods(q).slice(0, 6) : [];
+  const { n, grams } = D.mealTotals(items);
+  const per = scaleN(n, 1 / servings);
+
+  function addFood(rec) {
+    haptic('light');
+    const f = rec.data;
+    setItems([...items, { foodId: rec.id, name: f.name, grams: Number(f.unitGrams) || Number(f.per) || 100 }]);
+    setQ('');
+  }
+  const setGrams = (i, v) => setItems(items.map((it, j) => (j === i ? { ...it, grams: v.replace(',', '.') } : it)));
+  const drop = (i) => { haptic('select'); setItems(items.filter((_, j) => j !== i)); };
+
+  function submit() {
+    if (!name.trim()) { haptic('warn'); return toast('Give the meal a name'); }
+    const clean = items.filter((it) => Number(it.grams) > 0).map((it) => ({ foodId: it.foodId, name: it.name, grams: Number(it.grams) }));
+    if (!clean.length) { haptic('warn'); return toast('Add at least one ingredient'); }
+    const tot = D.mealTotals(clean);
+    onSave({ name: name.trim().replace(/\s+/g, ' '), items: clean, servings, ingredients: D.ingredientsText(clean), n: tot.n, grams: D.round(tot.grams, 1), photoId: initial.photoId || null });
+  }
+
+  if (newFood) {
+    return html`<div class="stack anim-fade" style="gap:10px">
+      <span class="small muted">New food for this meal. It's saved to your foods too.</span>
+      <${FoodForm} initial=${newFood} saveLabel="Save and add" onCancel=${() => setNewFood(null)} onSave=${async (clean, { photo }) => {
+        const rec = await saveFood(clean, photo);
+        setNewFood(null);
+        addFood(rec);
+      }} />
+    </div>`;
+  }
+
+  return html`<div class="stack" style="gap:14px">
+    <label class="field"><span>Meal name</span><input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder="e.g. Chicken rice bowl" aria-label="Meal name" /></label>
+    <div class="stack" style="gap:6px">
+      <span class="tiny-label">Ingredients</span>
+      ${items.length > 0 && html`<div class="group" style="background:var(--card2)">${items.map((it, i) => {
+        const f = it.foodId ? store.data(it.foodId) : null;
+        const kcal = f ? D.nutrientsFor(f, Number(it.grams) || 0).calories : null;
+        return html`<div class="group-row" style="gap:10px">
+          <${Thumb} food=${f || { name: it.name }} />
+          <span class="grow" style="min-width:0"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.name}</span><span class="small muted">${kcal != null ? `${num(kcal)} kcal` : 'Food deleted'}</span></span>
+          <input class="num-input" style="width:72px" inputmode="decimal" value=${it.grams} onInput=${(e) => setGrams(i, e.target.value)} aria-label=${`${it.name} grams`} />
+          <span class="small muted">g</span>
+          <button class="icon-btn sm" style="background:transparent" aria-label=${'Remove ' + it.name} onClick=${() => drop(i)}><${Icon} name="x" size=${15} stroke="rgba(235,235,245,0.45)" /></button>
+        </div>`;
+      })}</div>`}
+      <label class="search"><${Icon} name="plus" size=${18} stroke="rgba(235,235,245,0.5)" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder=${items.length ? 'Add another ingredient' : 'Add an ingredient from your foods'} aria-label="Find an ingredient" /></label>
+      ${q.trim() && html`<div class="group anim-fade" style="background:var(--card2)">
+        ${found.map((r) => html`<button class="group-row" onClick=${() => addFood(r)}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:600">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span><${Icon} name="plus" size=${18} stroke="#4DA3FF" /></button>`)}
+        <button class="group-row" onClick=${() => { haptic('light'); setNewFood({ name: q.trim() }); setQ(''); }}><span class="thumb" style="background:rgba(10,132,255,0.2);color:#7DBBFF"><${Icon} name="plus" size=${18} /></span><span class="grow" style="font-weight:600;color:#7DBBFF">New food “${q.trim()}”</span></button>
+      </div>`}
+    </div>
+    <div class="between">
+      <span><span style="font-weight:600">Makes</span> <span class="small muted">servings</span></span>
+      <div class="row" style="gap:6px">
+        <button class="icon-btn sm" aria-label="Fewer servings" disabled=${servings <= 1} onClick=${() => { haptic('select'); setServings(Math.max(1, servings - 1)); }}><${Icon} name="minus" size=${16} /></button>
+        <span class="num" style="font-weight:700;min-width:24px;text-align:center">${servings}</span>
+        <button class="icon-btn sm" aria-label="More servings" onClick=${() => { haptic('select'); setServings(servings + 1); }}><${Icon} name="plus" size=${16} /></button>
+      </div>
+    </div>
+    ${items.length > 0 && html`<div class="stack" style="gap:8px">
+      <span class="small muted">${servings > 1 ? `Per serving (whole meal ${num(n.calories)} kcal · ${num(n.protein, 1)} g protein · ${fmtW(D.round(grams, 0))} g)` : `Whole meal · ${fmtW(D.round(grams, 0))} g`}</span>
+      <${MacroTiles} n=${per} bg="var(--card2)" />
+    </div>`}
+    <div class="row">
+      ${onCancel && html`<button class="btn ghost" style="flex:1" onClick=${onCancel}>Back</button>`}
+      <button class="btn" style="flex:2" onClick=${submit}>${saveLabel}</button>
+    </div>
+  </div>`;
+}
+
+export async function saveMeal(clean, existingId) {
+  return store.put('meal', clean, { id: existingId, merge: false });
+}
+
 // ======================= Add food sheet =======================
 export function AddFoodSheet({ date, start, onClose }) {
-  // start: { food (record) } | { query } | { mode:'new' }
-  const [mode, setMode] = useState(start.food ? 'amount' : start.mode || 'search');
+  // start: { food (record) } | { meal (record) } | { query } | { mode:'new' | 'mealnew' }
+  const [mode, setMode] = useState(start.food ? 'amount' : start.meal ? 'meal' : start.mode || 'search');
+  const [meal, setMeal] = useState(start.meal ? { id: start.meal.id, ...start.meal.data } : null);
+  const [serv, setServ] = useState('1');
   const [query, setQuery] = useState(start.query || '');
   const [food, setFood] = useState(start.food ? { id: start.food.id, ...start.food.data } : null);
   const [amount, setAmount] = useState('');
@@ -146,9 +249,10 @@ export function AddFoodSheet({ date, start, onClose }) {
   const [prefill, setPrefill] = useState(null);
   const amountRef = useRef();
   const results = useMemo(() => D.searchFoods(query).slice(0, 30), [query, mode]);
+  const mealResults = useMemo(() => D.searchMeals(query).slice(0, 12), [query, mode]);
 
   useEffect(() => {
-    if (mode === 'amount' && amountRef.current) setTimeout(() => amountRef.current?.focus(), 60);
+    if ((mode === 'amount' || mode === 'meal') && amountRef.current) setTimeout(() => amountRef.current?.focus(), 60);
   }, [mode]);
 
   const grams = useUnit && food?.unitGrams ? Number(amount || 0) * Number(food.unitGrams) : Number(amount || 0);
@@ -174,6 +278,29 @@ export function AddFoodSheet({ date, start, onClose }) {
     onClose();
   }
 
+  function chooseMeal(rec) {
+    setMeal({ id: rec.id, ...rec.data });
+    setServ('1');
+    setMode('meal');
+  }
+
+  // a meal's totals come from your current presets, so fixing a preset fixes the meal too
+  const mealCalc = meal ? D.mealTotals(meal.items || []) : null;
+  const mealRatio = meal ? (Number(serv) || 0) / (Number(meal.servings) || 1) : 0;
+  const mealN = mealCalc ? scaleN(mealCalc.n, mealRatio) : {};
+
+  async function addMeal() {
+    if (!(mealRatio > 0)) {
+      haptic('warn');
+      return toast('Enter how many servings');
+    }
+    haptic('success');
+    const items = (meal.items || []).map((it) => ({ foodId: it.foodId, name: it.name, grams: D.round(Number(it.grams) * mealRatio, 1) }));
+    await store.put('foodlog', { mealId: meal.id, foodId: null, name: meal.name, servings: Number(serv), grams: D.round(mealCalc.grams * mealRatio, 1), n: mealN, items, ingredients: D.ingredientsText(items) }, { date });
+    toast(`Added ${meal.name}`, 'check');
+    onClose();
+  }
+
   async function runUsda() {
     if (!query.trim()) return toast('Type a food to look up');
     setMode('usda');
@@ -192,11 +319,17 @@ export function AddFoodSheet({ date, start, onClose }) {
         <${Icon} name="search" size=${18} stroke="#A1A1AA" />
         <input autofocus value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Search your foods…" aria-label="Search your foods" />
       </label>
+      ${mealResults.length > 0 && html`<div>
+        <span class="tiny-label">Meals</span>
+        ${mealResults.map((r) => html`<button class="list-row" onClick=${() => chooseMeal(r)}><${MealThumb} meal=${r.data} /><span class="grow" style="min-width:0"><span style="display:block;font-weight:700">${r.data.name}</span><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${(r.data.items || []).length} ingredients · ${num(r.data.n?.calories / (r.data.servings || 1))} kcal${(r.data.servings || 1) > 1 ? ' a serving' : ''}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
+      </div>`}
       <div>
+        ${mealResults.length > 0 && html`<span class="tiny-label">Foods</span>`}
         ${results.map((r) => html`<button class="list-row" onClick=${() => choose(r)}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:700">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
-        ${!results.length && html`<p class="muted small" style="padding:8px 4px">${query ? 'No saved food matches.' : 'No saved foods yet. Add your first one below.'}</p>`}
+        ${!results.length && !mealResults.length && html`<p class="muted small" style="padding:8px 4px">${query ? 'No saved food matches.' : 'No saved foods yet. Add your first one below.'}</p>`}
       </div>
       <div class="stack" style="border-top:1px solid var(--line);padding-top:14px">
+        <button class="btn soft" style="color:#FF9F0A;background:rgba(255,159,10,0.14)" onClick=${() => { haptic('light'); setMode('mealnew'); }}><${Icon} name="food" size=${16} stroke="#FF9F0A" /> Build a meal from your foods</button>
         <span class="small muted">Not in your foods?</span>
         <button class="btn soft" onClick=${runUsda}><${Icon} name="search" size=${16} stroke="#4DA3FF" /> Look up ${query ? `"${query}"` : 'a food'} in food databases</button>
         <button class="btn dashed" onClick=${() => { setPrefill({ name: query }); setMode('new'); }}>+ Enter label manually</button>
@@ -221,6 +354,32 @@ export function AddFoodSheet({ date, start, onClose }) {
         setMode('amount');
       }
     }} />`;
+  } else if (mode === 'mealnew') {
+    body = html`<${MealForm} initial=${{ name: '' }} saveLabel="Save meal" onCancel=${() => setMode('search')} onSave=${async (clean) => {
+      haptic('success');
+      const rec = await saveMeal(clean);
+      toast('Meal saved', 'check');
+      chooseMeal(rec);
+    }} />`;
+  } else if (mode === 'meal') {
+    const base = Number(meal.servings) || 1;
+    body = html`
+      <div class="card" style="background:var(--card2);gap:14px">
+        <div class="row"><${MealThumb} meal=${meal} /><div class="grow"><div style="font-weight:700;font-size:16px">${meal.name}</div><div class="small muted">Meal${base > 1 ? ` · makes ${base} servings` : ''}</div></div></div>
+        <div class="stack" style="gap:4px">${(meal.items || []).map((it) => html`<div class="between small"><span style="color:var(--text2)">${it.name}</span><span class="muted num">${fmtW(D.round(Number(it.grams) * mealRatio, 0))} g</span></div>`)}</div>
+        <div class="row">
+          <label class="row grow" style="height:56px;padding:0 16px;border-radius:14px;background:var(--card)">
+            <span class="small muted">Servings</span>
+            <input ref=${amountRef} class="grow" inputmode="decimal" value=${serv} onInput=${(e) => setServ(e.target.value.replace(',', '.'))} onKeyDown=${(e) => e.key === 'Enter' && addMeal()} placeholder="1" aria-label="Servings eaten" style="background:transparent;border:0;font-size:26px;font-weight:800;text-align:right;outline:none;width:100%" />
+          </label>
+          <button class="btn ghost" style="height:56px;width:56px;padding:0" aria-label="Half a serving less" onClick=${() => { haptic('select'); setServ(String(Math.max(0.5, (Number(serv) || 1) - 0.5))); }}><${Icon} name="minus" size=${18} /></button>
+          <button class="btn ghost" style="height:56px;width:56px;padding:0" aria-label="Half a serving more" onClick=${() => { haptic('select'); setServ(String((Number(serv) || 0) + 0.5)); }}><${Icon} name="plus" size=${18} /></button>
+        </div>
+        <${MacroTiles} n=${mealN} />
+        <span class="small muted">After adding: ${num((totals.calories || 0) + (mealN.calories || 0))} kcal · ${num((totals.protein || 0) + (mealN.protein || 0))} g protein${goal && (totals.protein || 0) < goal && (totals.protein || 0) + (mealN.protein || 0) >= goal ? ' · protein goal hit' : ''}</span>
+        <button class="btn block" onClick=${addMeal}>Add to ${date === day.today() ? 'today' : day.pretty(date)}</button>
+      </div>
+      <button class="btn ghost" onClick=${() => setMode('search')}>Choose something else</button>`;
   } else {
     const unitMode = food?.unitName && Number(food.unitGrams) > 0;
     body = html`
@@ -234,19 +393,15 @@ export function AddFoodSheet({ date, start, onClose }) {
           </label>
           ${unitMode && html`<button class="btn ghost" style="height:56px;white-space:nowrap" onClick=${() => setUseUnit(!useUnit)}>${useUnit ? 'grams' : food.unitName + 's'}</button>`}
         </div>
-        <div class="grid4">
-          <div class="mini" style="align-items:center;background:var(--card)"><span class="v" style="color:var(--accent)">${num(n.calories)}</span><span class="k">kcal</span></div>
-          <div class="mini" style="align-items:center;background:var(--card)"><span class="v" style="color:var(--protein)">${num(n.protein, 1)}g</span><span class="k">protein</span></div>
-          <div class="mini" style="align-items:center;background:var(--card)"><span class="v" style="color:var(--run)">${num(n.carbs, 1)}g</span><span class="k">carbs</span></div>
-          <div class="mini" style="align-items:center;background:var(--card)"><span class="v" style="color:#FFC53D">${num(n.fat, 1)}g</span><span class="k">fat</span></div>
-        </div>
+        <${MacroTiles} n=${n} />
         <span class="small muted">After adding: ${num((totals.calories || 0) + (n.calories || 0))} kcal · ${num((totals.protein || 0) + (n.protein || 0))} g protein${goal && (totals.protein || 0) < goal && (totals.protein || 0) + (n.protein || 0) >= goal ? ' · protein goal hit' : ''}</span>
         <button class="btn block" onClick=${add}>Add to ${date === day.today() ? 'today' : day.pretty(date)}</button>
       </div>
       <button class="btn ghost" onClick=${() => setMode('search')}>Choose a different food</button>`;
   }
 
-  return html`<${Sheet} title=${mode === 'new' ? 'New food' : mode === 'usda' ? 'Food lookup' : 'Add food'} onClose=${onClose} tall=${mode !== 'amount'}>${body}</${Sheet}>`;
+  const title = { new: 'New food', usda: 'Food lookup', mealnew: 'New meal', meal: 'Add meal' }[mode] || 'Add food';
+  return html`<${Sheet} title=${title} onClose=${onClose} tall=${mode !== 'amount' && mode !== 'meal'}>${body}</${Sheet}>`;
 }
 
 // ======================= Food log sheet (fix mistakes) =======================
@@ -256,7 +411,7 @@ function LogSheet({ date, onClose }) {
   return html`<${Sheet} title=${`Food log · ${day.pretty(date)}`} onClose=${onClose}>
     ${!logs.length && html`<p class="muted">Nothing logged on this day.</p>`}
     <div>${logs.map((l) => html`<div class="list-row">
-      <div class="grow"><div style="font-weight:700">${l.data.name}</div><div class="small muted">${fmtW(l.data.grams)} g · ${num(l.data.n?.calories)} kcal · ${num(l.data.n?.protein, 1)} g protein</div></div>
+      <div class="grow" style="min-width:0"><div style="font-weight:700">${l.data.name}${l.data.mealId ? html`<span class="small muted" style="font-weight:500"> · meal${l.data.servings && l.data.servings !== 1 ? ` ×${fmtW(l.data.servings)}` : ''}</span>` : ''}</div><div class="small muted">${fmtW(l.data.grams)} g · ${num(l.data.n?.calories)} kcal · ${num(l.data.n?.protein, 1)} g protein</div>${l.data.ingredients && html`<div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.data.ingredients}</div>`}</div>
       ${edit === l.id
         ? html`<input class="num-input" style="width:80px" inputmode="decimal" autofocus defaultValue=${l.data.grams} aria-label="Grams" onChange=${async (e) => {
             const g = Number(e.target.value);
@@ -264,7 +419,8 @@ function LogSheet({ date, onClose }) {
               const food = l.data.foodId ? store.data(l.data.foodId) : null;
               const ratio = g / (l.data.grams || 1);
               const n = food ? D.nutrientsFor(food, g) : Object.fromEntries(Object.entries(l.data.n || {}).map(([k, v]) => [k, D.round(v * ratio, 1)]));
-              await store.put('foodlog', { grams: g, n }, { id: l.id });
+              const extra = l.data.items ? (() => { const items = l.data.items.map((it) => ({ ...it, grams: D.round(Number(it.grams) * ratio, 1) })); return { items, ingredients: D.ingredientsText(items), servings: l.data.servings ? D.round(l.data.servings * ratio, 2) : undefined }; })() : {};
+              await store.put('foodlog', { grams: g, n, ...extra }, { id: l.id });
             }
             setEdit(null);
           }} />`
@@ -282,6 +438,8 @@ function NutritionCard({ date }) {
   const t = D.dayTotals(date);
   const goal = D.proteinGoal(date);
   const results = q.trim() ? D.searchFoods(q).slice(0, 5) : [];
+  const mealHits = q.trim() ? D.searchMeals(q).slice(0, 3) : [];
+  const openRec = (r) => open(r.type === 'meal' ? { meal: r } : { food: r });
   const recents = D.recentFoods(3);
   const count = store.onDate('foodlog', date).length;
   const pPct = goal ? Math.min(1, (t.protein || 0) / goal) : 0;
@@ -302,16 +460,17 @@ function NutritionCard({ date }) {
     <div style="position:relative">
       <label class="search">
         <${Icon} name="search" size=${18} stroke="rgba(235,235,245,0.5)" width=${2.2} />
-        <input value=${q} onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && results[0]) open({ food: results[0] }); }} placeholder="Search your foods" aria-label="Search your foods" />
+        <input value=${q} onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && (mealHits[0] || results[0])) openRec(mealHits[0] || results[0]); }} placeholder="Search your foods" aria-label="Search your foods" />
         <button class="round-btn" aria-label="Add food" onClick=${() => open({ query: q })}><${Icon} name="plus" size=${18} width=${2.6} /></button>
       </label>
       ${q.trim() && html`<div class="group anim-fade" style="margin-top:8px;background:var(--card2)">
+        ${mealHits.map((r) => html`<button class="group-row" onClick=${() => openRec(r)}><${MealThumb} meal=${r.data} /><span class="grow" style="min-width:0"><span style="display:block;font-weight:600">${r.data.name}</span><span class="small muted">Meal · ${(r.data.items || []).length} ingredients</span></span></button>`)}
         ${results.map((r) => html`<button class="group-row" onClick=${() => open({ food: r })}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:600">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span></button>`)}
         <button class="group-row" onClick=${() => open({ query: q })}><span class="thumb" style="background:rgba(10,132,255,0.2);color:#7DBBFF"><${Icon} name="plus" size=${18} /></span><span class="grow" style="font-weight:600;color:#7DBBFF">${results.length ? 'Something else…' : `Add "${q}"`}</span></button>
       </div>`}
     </div>
     ${!q.trim() && (recents.length > 0 || count > 0) && html`<div class="between">
-      <div class="chips">${recents.map((r) => html`<button class="chip" onClick=${() => open({ food: r })}>${r.data.name}</button>`)}</div>
+      <div class="chips">${recents.map((r) => html`<button class="chip" onClick=${() => openRec(r)}>${r.data.name}</button>`)}</div>
       ${count > 0 && html`<button class="chip" style="background:transparent;color:#7DBBFF" onClick=${() => { haptic('light'); setLog(true); }} aria-label="Show food log">${count} logged ›</button>`}
     </div>`}
     ${sheet && html`<${AddFoodSheet} date=${date} start=${sheet} onClose=${() => setSheet(null)} />`}

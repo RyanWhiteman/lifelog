@@ -5,8 +5,10 @@ import * as auth from '../core/auth.js';
 import { APP_VERSION } from '../config.js';
 import * as day from '../core/day.js';
 import * as D from '../domain.js';
-import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num, Page, BackButton, Toggle, haptic, habitColor, hapticsOn } from './common.js';
-import { FoodForm, saveFood, Thumb } from './today.js';
+import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num, Page, BackButton, Toggle, haptic, habitColor, hapticsOn, Segmented } from './common.js';
+import { FoodForm, saveFood, Thumb, MealForm, saveMeal, MealThumb } from './today.js';
+import { musclesFor } from '../muscles.js';
+import { MuscleList } from './workout.js';
 
 const KIND_LABEL = { single: 'Single tick', count: 'Count', auto: 'Auto' };
 const EX_KINDS = { weight: 'Weight × reps', dumbbell: 'Dumbbell (one hand)', weighted_bw: 'Body weight + added', bodyweight: 'Body weight (reps)' };
@@ -136,6 +138,7 @@ function ExerciseEditor({ id, onBack }) {
   const ex = id ? store.data(id) : null;
   const [e, setE] = useState(ex ? { ...ex } : { name: '', kind: 'weight', sets: 3, repMin: 8, repMax: 12, increment: 5 });
   const set = (f) => setE({ ...e, ...f });
+  const [mus, setMus] = useState(false);
   async function save() {
     if (!e.name.trim()) return toast('Name the exercise');
     await store.put('exercise', { ...e, name: e.name.trim(), sets: Number(e.sets) || 3, repMin: Number(e.repMin) || 1, repMax: Number(e.repMax) || 1, increment: Number(e.increment) || 0 }, { id: id || undefined });
@@ -148,7 +151,7 @@ function ExerciseEditor({ id, onBack }) {
       <label class="field"><span>Name</span><input class="input" value=${e.name} onInput=${(ev) => set({ name: ev.target.value })} /></label>
       <div class="field"><span>How it's logged</span><div class="chips">${Object.entries(EX_KINDS).map(([k, v]) => html`<button class=${'chip' + (e.kind === k ? ' on' : '')} onClick=${() => { haptic('select'); set({ kind: k }); }}>${v}</button>`)}</div></div>
       <div class="field"><span>Muscle group (for strength stats)</span><div class="chips">${D.REGIONS.map((r) => {
-        const on = (e.region || D.guessRegion(e.name)) === r.key;
+        const on = D.regionOf(e) === r.key;
         return html`<button class=${'chip' + (on ? ' on' : '')} onClick=${() => { haptic('select'); set({ region: r.key }); }}>${r.label}</button>`;
       })}</div></div>
       <div class="field"><span>Split</span><div class="chips">${D.SPLITS.map((s) => {
@@ -162,6 +165,8 @@ function ExerciseEditor({ id, onBack }) {
         <label class="field"><span>Rep range high</span><input class="input" inputmode="numeric" value=${e.repMax} onInput=${(ev) => set({ repMax: ev.target.value })} /></label>
       </div>
       <p class="small muted">Suggestions: hit the top of the rep range on every set and the app suggests adding one weight step next time; otherwise it suggests one more rep at the same weight.</p>
+      ${e.name.trim() && html`<button class="btn ghost sm" onClick=${() => { haptic('select'); setMus(!mus); }}>${mus ? 'Hide muscles worked' : 'Show muscles worked'}</button>`}
+      ${mus && html`<${MuscleList} muscles=${musclesFor(e)} region=${D.REGIONS.find((r) => r.key === D.regionOf(e)) || D.REGIONS[0]} />`}
       <button class="btn block" onClick=${save}>Save exercise</button>
       ${ex && html`<button class="btn danger block" onClick=${async () => { if (confirm(`Delete ${e.name}? Logged sets stay in your history.`)) { await store.remove(id); onBack(); } }}>Delete exercise</button>`}
     </section>
@@ -172,20 +177,41 @@ function ExerciseList({ go, onBack }) {
   const exs = store.all('exercise').sort((a, b) => a.data.name.localeCompare(b.data.name));
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Exercises" right=${html`<button class="btn sm" onClick=${() => go({ page: 'exercise' })}>+ New</button>`} />
-    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || {}).label} · ${EX_KINDS[e.data.kind]} · ${e.data.sets} × ${e.data.repMin}–${e.data.repMax}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}</section>
+    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || {}).label} · ${EX_KINDS[e.data.kind]} · ${e.data.sets} × ${e.data.repMin}–${e.data.repMax}${e.data.custom ? ' · added by you' : ''}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}</section>
   </div>`;
 }
 
 // ======================= Foods =======================
+const FOOD_TAB = 'lifelog.foodTab';
 function FoodList({ go, onBack }) {
   const [q, setQ] = useState('');
+  const [tab, setTabState] = useState(localStorage.getItem(FOOD_TAB) || 'foods');
+  const setTab = (v) => { setTabState(v); localStorage.setItem(FOOD_TAB, v); };
   const foods = D.searchFoods(q);
+  const meals = D.searchMeals(q);
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
-    <${Back} onBack=${onBack} title="Foods & presets" right=${html`<button class="btn sm" onClick=${() => go({ page: 'food' })}>+ New</button>`} />
-    <label class="search"><${Icon} name="search" size=${18} stroke="#A1A1AA" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search foods" /></label>
-    <section class="card" style="gap:0">
+    <${Back} onBack=${onBack} title="Foods & presets" right=${html`<button class="btn sm" onClick=${() => go({ page: tab === 'meals' ? 'meal' : 'food' })}>+ New</button>`} />
+    <${Segmented} options=${[{ value: 'foods', label: `Foods · ${store.all('food').length}` }, { value: 'meals', label: `Meals · ${store.all('meal').length}` }]} value=${tab} onChange=${setTab} label="Foods or meals" />
+    <label class="search"><${Icon} name="search" size=${18} stroke="#A1A1AA" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search" aria-label=${tab === 'meals' ? 'Search meals' : 'Search foods'} /></label>
+    ${tab === 'meals'
+      ? html`<section class="card" style="gap:0">
+          ${meals.map((m) => html`<button class="list-row" onClick=${() => go({ page: 'meal', id: m.id })}><${MealThumb} meal=${m.data} /><span class="grow" style="min-width:0"><span style="display:block;font-weight:700">${m.data.name}</span><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.data.ingredients || ''}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
+          ${!meals.length && html`<p class="muted small">No meals yet. A meal is a name plus ingredients from your foods; the totals are worked out for you. Make one with + New or from Add food on the Today tab.</p>`}
+        </section>`
+      : html`<section class="card" style="gap:0">
       ${foods.map((f) => html`<button class="list-row" onClick=${() => go({ page: 'food', id: f.id })}><${Thumb} food=${f.data} /><span class="grow"><span style="display:block;font-weight:700">${f.data.name}</span><span class="small muted">${num(f.data.n?.calories)} kcal · ${num(f.data.n?.protein, 1)} g protein per ${fmtW(f.data.per)} g</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
       ${!foods.length && html`<p class="muted small">No foods yet. Add them here or from the Today tab.</p>`}
+    </section>`}
+  </div>`;
+}
+
+function MealEditor({ id, onBack }) {
+  const m = id ? store.data(id) : null;
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
+    <${Back} onBack=${onBack} title=${m ? 'Edit meal' : 'New meal'} />
+    <section class="card">
+      <${MealForm} initial=${m || {}} onSave=${async (clean) => { haptic('success'); await saveMeal(clean, id || undefined); toast('Saved', 'check'); onBack(); }} />
+      ${m && html`<button class="btn danger block" onClick=${async () => { if (confirm(`Delete ${m.name}? Past logs keep their numbers and ingredients.`)) { await store.remove(id); onBack(); } }}>Delete meal</button>`}
     </section>
   </div>`;
 }
@@ -395,7 +421,7 @@ function Home({ go, syncState }) {
     <div class="group-head">Library</div>
     <div class="group">
       ${navRow('workout', '#30D158', 'Exercises', `${store.all('exercise').length} exercises · muscles, sets, rep ranges`, 'exercises')}
-      ${navRow('food', '#FF9F0A', 'Foods & presets', `${store.all('food').length} saved foods · photos`, 'foods')}
+      ${navRow('food', '#FF9F0A', 'Foods & presets', `${store.all('food').length} foods · ${store.all('meal').length} meals`, 'foods')}
       ${navRow('climb', '#BF5AF2', 'Boards & gyms', locs.length ? locs.join(' · ') : 'Add the places you climb', 'locations')}
       ${navRow('target', '#0A84FF', 'Goals', `Protein ${sameGoal ? goals[0] + ' g every day' : 'varies by day'} · runs · fingers`, 'goals')}
     </div>
@@ -423,6 +449,7 @@ export function EditView({ syncState, onSignOut, initial }) {
     case 'exercise': return html`<${ExerciseEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
     case 'foods': return html`<${FoodList} go=${go} onBack=${back} />`;
     case 'food': return html`<${FoodEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
+    case 'meal': return html`<${MealEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
     case 'locations': return html`<${Locations} onBack=${back} />`;
     case 'goals': return html`<${Goals} onBack=${back} />`;
     case 'data': return html`<${DataPage} onBack=${back} syncState=${syncState} />`;

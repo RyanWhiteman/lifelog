@@ -1,7 +1,7 @@
 import { html, useState } from '../../vendor/preact-htm.js';
 import * as auth from '../core/auth.js';
 import { SERVER_URL } from '../config.js';
-import { seedExample, seedEmpty } from '../seed.js';
+import { seedExample, seedEmpty, canUseOwnerRoutine } from '../seed.js';
 import { Icon, Segmented, haptic } from './common.js';
 
 export function LoginView({ onSignedIn, notice }) {
@@ -58,24 +58,25 @@ export function LoginView({ onSignedIn, notice }) {
 
 export function WelcomeView({ username, onDone }) {
   const [busy, setBusy] = useState(false);
+  const owner = canUseOwnerRoutine();
   async function pick(example) {
     setBusy(true);
-    if (example) await seedExample();
+    if (example && owner) await seedExample();
     else await seedEmpty();
     onDone();
   }
   return html`<div class="view anim-fade" style="max-width:420px;margin:0 auto;padding-top:calc(var(--safe-top) + 56px)">
     <div class="stack" style="gap:6px">
       <h1 style="font-size:34px;font-weight:700">Welcome, ${username}</h1>
-      <p class="muted">How do you want to start? You can change everything later in the Edit tab.</p>
+      <p class="muted">${owner ? 'How do you want to start? You can change everything later in the Edit tab.' : 'Your account starts empty. Add your habits, exercises and weekly schedule in the Edit tab.'}</p>
     </div>
-    <button class="nav-row" disabled=${busy} onClick=${() => { haptic('success'); pick(true); }} style="padding:18px">
+    ${owner && html`<button class="nav-row" disabled=${busy} onClick=${() => { haptic('success'); pick(true); }} style="padding:18px">
       <span class="ico-tile lg" style="background:#30D158"><${Icon} name="workout" size=${22} stroke="#04150A" /></span>
-      <span class="grow"><span class="t" style="display:block">Example setup</span><span class="small muted">Push / pull / legs, climbing and finger training, runs, and habits (water, teeth, protein…)</span></span>
-    </button>
+      <span class="grow"><span class="t" style="display:block">My routine</span><span class="small muted">Your push / pull / legs plan, climbing and finger training, runs, and habits</span></span>
+    </button>`}
     <button class="nav-row" disabled=${busy} onClick=${() => { haptic('success'); pick(false); }} style="padding:18px">
       <span class="ico-tile lg" style="background:#3A3A3C"><${Icon} name="plus" size=${22} stroke="#fff" /></span>
-      <span class="grow"><span class="t" style="display:block">Start empty</span><span class="small muted">Add your own habits, exercises and weekly schedule</span></span>
+      <span class="grow"><span class="t" style="display:block">${owner ? 'Start empty' : 'Get started'}</span><span class="small muted">Add your own habits, exercises and weekly schedule</span></span>
     </button>
   </div>`;
 }

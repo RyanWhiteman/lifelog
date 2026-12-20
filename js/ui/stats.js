@@ -5,7 +5,8 @@ import * as day from '../core/day.js';
 import * as D from '../domain.js';
 import { Icon, num, fmtW, Page, BackButton, Segmented, Ring, Delta, haptic, habitColor } from './common.js';
 import { LineChart, BarChart, Spark, HeatGrid, HBars } from './charts.js';
-import { ProgressView } from './workout.js';
+import { ProgressView, MuscleList } from './workout.js';
+import { musclesFor, MUSCLES } from '../muscles.js';
 
 const RANGES = ['1M', '3M', '6M', '1Y', 'All'];
 const GREEN = '#30D158';
@@ -184,7 +185,10 @@ function Strength({ from, to, push }) {
       ${groups.map((g) => html`<${GroupRow} color=${g.color} title=${g.label} sub=${`${g.ids.length} exercise${g.ids.length === 1 ? '' : 's'}`} onClick=${() => push({ page: 'group', kind: g.kind, key: g.key })}
         right=${html`<${Spark} values=${g.idx.points.slice(-16).map((p) => p.value)} color=${g.color} width=${64} height=${26} /><span style="width:58px;text-align:right"><${Delta} value=${g.idx.change} /></span>`} />`)}
     </div>
-    <div class="group"><${GroupRow} icon="clock" color="#BF5AF2" title="Training load" sub="Volume, workout length, sessions" onClick=${() => push({ page: 'training' })} /></div>
+    <div class="group">
+      <${GroupRow} icon="clock" color="#BF5AF2" title="Training load" sub="Volume, workout length, sessions" onClick=${() => push({ page: 'training' })} />
+      <${GroupRow} icon="person" color="#FF375F" title="Individual muscles" sub="Weekly sets for each muscle" onClick=${() => push({ page: 'muscles' })} />
+    </div>
     <p class="group-foot">Each exercise starts at 100 at the beginning of the range, using your best estimated 1-rep max (body weight included for pull-ups and dips). Groups average their exercises, so heavy and light lifts count equally.</p>`;
 }
 
@@ -240,7 +244,60 @@ function ExercisePage({ id, from, to, range, push }) {
       <div class="mini" style="background:var(--card);padding:12px"><span class="k">Sessions</span><span class="v num">${pb.sessions}</span><span class="small faint">all time</span></div>
     </div>`}
     ${next && html`<div class="banner" style="background:rgba(48,209,88,0.12);color:#A6F0BD"><${Icon} name="bolt" size=${18} stroke="#30D158" /><span>Next session: <b>${next.sets} × ${next.reps}${ex.kind === 'bodyweight' && !next.weight ? '' : ` @ ${pre}${fmtW(next.weight)} lb`}</b>${next.up ? ' (weight up)' : ''}</span></div>`}
-    <section class="card"><${ProgressView} key=${id + range} exId=${id} ex=${ex} fixedRange=${range} /></section>`;
+    <section class="card"><${ProgressView} key=${id + range} exId=${id} ex=${ex} fixedRange=${range} /></section>
+    <${MusclesToggle} ex=${ex} region=${region || D.REGIONS[0]} />`;
+}
+
+function MusclesToggle({ ex, region }) {
+  const [open, setOpen] = useState(false);
+  return html`<div class="stack" style="gap:8px">
+    <button class="btn ghost sm" onClick=${() => { haptic('select'); setOpen(!open); }}>${open ? 'Hide muscles worked' : 'Show muscles worked'}</button>
+    ${open && html`<section class="card"><${MuscleList} muscles=${musclesFor(ex)} region=${region} /></section>`}
+  </div>`;
+}
+
+// ======================= Individual muscles (only when you open it) =======================
+// Sets per week for each muscle: a set counts fully for the muscles an exercise mainly works and
+// half for the ones it also works. Exercises not researched yet are listed separately.
+function MusclesPage({ from, to, push }) {
+  const weeks = Math.max(1, (day.daysBetween(from, to) + 1) / 7);
+  const tally = {};
+  const unknown = new Map();
+  for (const r of store.between('set', from, to)) {
+    if (!r.data.done) continue;
+    const ex = store.data(r.data.exerciseId);
+    if (!ex) continue;
+    const m = musclesFor(ex);
+    if (!m) {
+      unknown.set(r.data.exerciseId, (unknown.get(r.data.exerciseId) || 0) + 1);
+      continue;
+    }
+    for (const k of m.primary || []) tally[k] = (tally[k] || 0) + 1;
+    for (const k of m.secondary || []) tally[k] = (tally[k] || 0) + 0.5;
+  }
+  const groups = D.REGIONS.map((g) => ({
+    ...g,
+    rows: Object.entries(MUSCLES).filter(([, v]) => v.region === g.key).map(([k, v]) => ({ k, label: v.label, detail: v.detail, perWeek: (tally[k] || 0) / weeks })).filter((r) => r.perWeek > 0).sort((a, b) => b.perWeek - a.perWeek),
+  })).filter((g) => g.rows.length);
+  const max = Math.max(1, ...groups.flatMap((g) => g.rows.map((r) => r.perWeek)));
+  return html`
+    ${!groups.length && html`<p class="muted" style="text-align:center">Log some sets and they show up here, split by muscle.</p>`}
+    ${groups.map((g) => html`<div class="stack" style="gap:6px">
+      <span class="tiny-label" style="padding-left:4px;display:flex;align-items:center;gap:6px"><span style=${`width:8px;height:8px;border-radius:4px;background:${g.color}`}></span>${g.label}</span>
+      <section class="card" style="gap:10px">${g.rows.map((r) => html`<div class="stack" style="gap:4px">
+        <div class="between"><span style="font-weight:600">${r.label}</span><span class="num small muted">${fmtW(D.round(r.perWeek, 1))} sets/wk</span></div>
+        <div class="meter" style="height:6px"><i style=${`width:${(r.perWeek / max) * 100}%;background:${g.color}`}></i></div>
+      </div>`)}</section>
+    </div>`)}
+    ${unknown.size > 0 && html`<div class="stack" style="gap:6px">
+      <span class="tiny-label" style="padding-left:4px">Not researched yet</span>
+      <div class="group">${[...unknown.entries()].map(([id, n]) => {
+        const ex = store.data(id);
+        const reg = D.REGIONS.find((r) => r.key === D.regionOf(ex));
+        return html`<${GroupRow} color=${reg?.color || GREEN} title=${ex.name} sub=${`${n} sets · counted as ${reg?.label.toLowerCase()} for now`} onClick=${() => push({ page: 'exercise', id })} />`;
+      })}</div>
+    </div>`}
+    <p class="group-foot">A set counts fully for the muscles an exercise mainly works and half for the muscles it also works. Averaged per week over the range.</p>`;
 }
 
 // ======================= Body & nutrition =======================
@@ -521,6 +578,7 @@ function titleOf(p) {
     case 'habits': return 'Habits';
     case 'habit': return store.data(p.id)?.name || 'Habit';
     case 'training': return 'Training load';
+    case 'muscles': return 'Muscles';
     case 'cardio': return 'Cardio';
     case 'climbing': return 'Climbing';
     case 'fingers': return 'Finger training';
@@ -561,6 +619,7 @@ export function StatsView() {
     case 'habits': body = html`<${HabitsPage} ...${ctx} />`; break;
     case 'habit': body = html`<${HabitPage} ...${ctx} id=${cur.id} />`; break;
     case 'training': body = html`<${TrainingPage} ...${ctx} />`; break;
+    case 'muscles': body = html`<${MusclesPage} ...${ctx} />`; break;
     case 'cardio': body = html`<${CardioPage} ...${ctx} />`; break;
     case 'climbing': body = html`<${ClimbingPage} ...${ctx} />`; break;
     case 'fingers': body = html`<${FingersPage} ...${ctx} />`; break;
