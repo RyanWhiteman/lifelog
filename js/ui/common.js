@@ -172,6 +172,15 @@ export function haptic(kind = 'light') {
   } catch {}
 }
 
+// No pinch or double-tap zoom anywhere in the app (iPhone ignores user-scalable=no in Safari).
+export function noZoom() {
+  const stop = (e) => e.preventDefault();
+  document.addEventListener('gesturestart', stop, { passive: false });
+  document.addEventListener('gesturechange', stop, { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  // double-tap zoom is off through CSS touch-action, which never swallows a quick second tap
+}
+
 // Every button answers a tap: if its own handler didn't already play one, play a light tap.
 // (Runs after the button's handler, still inside the tap, which iPhone requires.)
 export function hapticEverywhere() {

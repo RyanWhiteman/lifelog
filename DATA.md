@@ -54,3 +54,20 @@ Write ordinary records; the app and the sheet need no changes to show them.
 - Paths in: the Apps Script `sync` action (see SCHEMA.md "Reading or writing from another app or
   agent"), or a small importer in the app that calls `store.put()`. An iPhone Shortcut can POST steps
   from Apple Health to the Apps Script URL with a signed-in token.
+
+## Calories burned per day (planned)
+The owner will ask for each day's expected energy output. What's already collected for it:
+- `profile` setting (sex, age, height, activity level) and `weight` per day: resting needs via the
+  2023 DRI energy equations (`eer()` in `js/domain.js` uses the "active" equation as a starting point).
+- `steps` per day, `run` (time, distance, incline), `stretch` minutes, `session` (`durationMs`,
+  start/finish), done `set`s with weight × reps (volume), `climbsession` minutes and `climb`s,
+  finger hangs. Each has a timestamp.
+- To check estimates against reality: average calories eaten vs the 7-day trend in weight over the
+  same weeks (about 3,500 kcal per lb).
+Keep the estimate's assumptions in the output, and treat it as an estimate with a range.
+
+## Training cycles
+Every session, set and finger hang from 3.4 on carries `routine` (e.g. `PPL Routine A`,
+`Block Lift Routine A`). Earlier ones are untagged but fall inside the routine's `startedOn`.
+Compare routines by strength index change per week, volume per muscle group, and adherence
+(planned vs done sessions).

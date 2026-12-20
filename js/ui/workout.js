@@ -76,7 +76,7 @@ function recLabel(ex, rec) {
   return `Today: ${pre}${fmtW(rec.weight)} × ${rec.reps}`;
 }
 
-function SetRow({ ex, exId, date, idx, set, prev, rec }) {
+function SetRow({ ex, exId, date, idx, set, prev, rec, variant }) {
   const isBw = ex.kind === 'bodyweight';
   const pre = ex.kind === 'weighted_bw' || isBw ? '+' : '';
   const phW = rec ? fmtW(rec.weight) : prev ? fmtW(prev.weight) : isBw ? '0' : '';
@@ -86,7 +86,7 @@ function SetRow({ ex, exId, date, idx, set, prev, rec }) {
   const save = (fields) => {
     const cur = store.data(id);
     const stamp = fields.done && !cur?.doneAt ? { doneAt: Date.now() } : fields.done === false ? { doneAt: null } : {};
-    return store.put('set', { exerciseId: exId, idx, ...fields, ...stamp }, { id, date });
+    return store.put('set', { exerciseId: exId, idx, ...fields, ...stamp, ...(variant ? { variant } : {}), ...D.routineTag('gym') }, { id, date });
   };
 
   function onReps(e) {
@@ -126,7 +126,7 @@ function SetRow({ ex, exId, date, idx, set, prev, rec }) {
 }
 
 export function ProgressView({ exId, ex, fixedRange }) {
-  const [rangeState, setRange] = useState('3M');
+  const [rangeState, setRange] = useState('1W');
   const range = fixedRange || rangeState;
   const hist = D.history(exId);
   const t = day.today();
@@ -146,7 +146,7 @@ export function ProgressView({ exId, ex, fixedRange }) {
       <div class="big-num num" style="font-size:30px">${latest ? `${pre}${fmtW(D.round(latest.value, 1))}` : '—'} <span class="muted" style="font-size:14px;font-weight:600">${unit}</span></div></div>
       ${change != null && html`<span class="pill">${change >= 0 ? '+' : '−'}${fmtW(Math.abs(D.round(change, 1)))} ${unit} in ${range}</span>`}
     </div>
-    ${!fixedRange && html`<${Segmented} options=${['1M', '3M', '6M', '1Y', 'All']} value=${range} onChange=${setRange} label="Time range" />`}
+    ${!fixedRange && html`<${Segmented} options=${['1W', '1M', '3M', '6M', '1Y', 'All']} value=${range} onChange=${setRange} label="Time range" />`}
     <${LineChart} label=${`${ex.name} progress`} from=${from} to=${to} prefix=${pre} series=${[
       { points: pts, color: '#30D158', dots: true, area: true },
       ...(proj ? [{ points: [{ date: proj.fromDate, value: proj.from }, { date: proj.toDate, value: proj.to }], color: '#30D158', dash: '5 5', opacity: 0.75, width: 2 }] : []),
@@ -187,7 +187,11 @@ function ExerciseCard({ exId, date, idx, open, onToggle, isExtra, onRemoveExtra 
   const region = D.REGIONS.find((r) => r.key === D.regionOf(ex)) || D.REGIONS[0];
   const color = region.color;
   const sets = D.setsFor(date, exId);
-  const last = D.lastSession(exId, date);
+  // variants (e.g. Rope / Straight bar): today's choice, else what you used last time
+  const ses = store.data(`ses:${date}`) || {};
+  const variant = ex.variants?.length ? ses.variants?.[exId] || sets.find((s) => s.data.variant)?.data.variant || D.lastVariant(exId, date) || ex.variants[0] : null;
+  const pickVariant = (v) => { haptic('select'); store.put('session', { variants: { ...(ses.variants || {}), [exId]: v } }, { id: `ses:${date}`, date }); };
+  const last = D.lastSession(exId, date, variant);
   const rec = D.recommend(ex, last);
   const doneCount = sets.filter((s) => s.data.done).length;
   const n = plannedSets(ex, exId, date, extra);
@@ -204,13 +208,14 @@ function ExerciseCard({ exId, date, idx, open, onToggle, isExtra, onRemoveExtra 
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
         <span class="ex-badge" style=${allDone ? 'background:#30D158;color:#04150A' : `background:${hexA(color, 0.18)};color:${color}`}>${allDone ? html`<${Icon} name="check" size=${18} width=${3} />` : idx + 1}</span>
         <span class="grow" style="min-width:0">
-          <span class="t">${ex.name}${isExtra && html`<span class="small muted" style="font-weight:500"> · today</span>`}</span>
+          <span class="t">${ex.name}${variant && html`<span class="small muted" style="font-weight:500"> · ${variant}</span>`}${isExtra && html`<span class="small muted" style="font-weight:500"> · today</span>`}</span>
           <span class="row" style="gap:8px;margin-top:3px"><span class="dots">${Array.from({ length: n }, (_, i) => html`<i class=${i < doneCount ? 'on' : ''} style=${i < doneCount ? `background:${color}` : ''}></i>`)}</span><span class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</span></span>
         </span>
       </button>
       <button class="act-chev" aria-label=${open ? 'Collapse' : 'Expand'} onClick=${onToggle}><${Icon} name="down" size=${18} width=${2.4} /></button>
     </div>
     ${open && html`<div class="act-body">
+      ${ex.variants?.length > 0 && html`<${Segmented} label=${`${ex.name} attachment`} value=${variant} onChange=${pickVariant} options=${ex.variants.map((v) => ({ value: v, label: v }))} />`}
       <div class="tt-grid">
         <div class="tt"><span class="k">Last time${last ? ` · ${day.pretty(last.date)}` : ''}</span><span class="v">${last ? shortSets(ex, last.sets) : html`<span class="muted" style="font-weight:500">First session</span>`}</span></div>
         <div class="tt" style=${`background:${hexA('#30D158', 0.13)}`}><span class="k" style="color:var(--green-text)">Today's target${rec?.up ? ' · weight up' : ''}</span><span class="v" style="color:var(--green-text)">${target || `${range} reps`}</span></div>
@@ -219,7 +224,7 @@ function ExerciseCard({ exId, date, idx, open, onToggle, isExtra, onRemoveExtra 
       ${tab === 'log'
         ? html`<div class="stack" style="gap:6px">
             <div class="set-grid head-row"><span style="text-align:center">SET</span><span>PREVIOUS</span><span style="text-align:center">${colW}</span><span style="text-align:center">REPS</span><span></span></div>
-            ${Array.from({ length: n }, (_, i) => html`<${SetRow} key=${i} ex=${ex} exId=${exId} date=${date} idx=${i} set=${sets.find((s) => s.data.idx === i)?.data} prev=${last?.sets[i]} rec=${rec} />`)}
+            ${Array.from({ length: n }, (_, i) => html`<${SetRow} key=${i} ex=${ex} exId=${exId} date=${date} idx=${i} set=${sets.find((s) => s.data.idx === i)?.data} prev=${last?.sets[i]} rec=${rec} variant=${variant} />`)}
             <div class="row" style="justify-content:center;gap:18px">
               <button class="link-btn" onClick=${() => { haptic('light'); setExtra(extra + 1); }}>+ Add set</button>
               ${extra > 0 && !sets.find((s) => s.data.idx === n - 1) && html`<button class="link-btn muted" onClick=${() => { haptic('select'); setExtra(extra - 1); }}>− Remove set</button>`}
@@ -429,7 +434,7 @@ function FingerCard({ date, open, onToggle }) {
     const fid = D.fingerSetId(date, grip, hand, idx);
     const cur = store.data(fid);
     const stamp = fields.done && !cur?.doneAt ? { doneAt: Date.now() } : fields.done === false ? { doneAt: null } : {};
-    await store.put('fingerset', { grip, hand, idx, seconds: 10, ...fields, ...stamp }, { id: fid, date });
+    await store.put('fingerset', { grip, hand, idx, seconds: 10, ...fields, ...stamp, ...D.routineTag('finger') }, { id: fid, date });
     if (startTimer) haptic('success');
     if (startTimer) startRest(`${grip}, ${hand === 'L' ? 'left' : 'right'} set ${idx + 1}`);
   }
@@ -457,7 +462,7 @@ function FingerCard({ date, open, onToggle }) {
     <div class="act-top">
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
         <span class="ex-badge" style=${holdsDone >= holdsTotal ? 'background:#30D158;color:#04150A' : 'background:color-mix(in srgb, var(--yellow) 18%, transparent)'}>${holdsDone >= holdsTotal ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="finger" size=${19} stroke="#FFD60A" />`}</span>
-        <span class="grow" style="min-width:0"><span class="t">Finger training</span><span class="row" style="gap:8px;margin-top:3px"><span class="dots" style="gap:3px">${Array.from({ length: holdsTotal }, (_, i) => html`<i style=${'width:6px;height:6px;' + (i < holdsDone ? 'background:var(--yellow)' : '')}></i>`)}</span><span class="small muted" style="white-space:nowrap">${holdsDone}/${holdsTotal}${sugg != null ? ` · ${fmtW(sugg)} lb` : ''}</span></span></span>
+        <span class="grow" style="min-width:0"><span class="t">Finger training${D.activeRoutine('finger') ? html`<span class="small muted" style="font-weight:500"> · ${D.activeRoutine('finger').name}</span>` : ''}</span><span class="row" style="gap:8px;margin-top:3px"><span class="dots" style="gap:3px">${Array.from({ length: holdsTotal }, (_, i) => html`<i style=${'width:6px;height:6px;' + (i < holdsDone ? 'background:var(--yellow)' : '')}></i>`)}</span><span class="small muted" style="white-space:nowrap">${holdsDone}/${holdsTotal}${sugg != null ? ` · ${fmtW(sugg)} lb` : ''}</span></span></span>
       </button>
       <button class="icon-btn sm" aria-label="Setup notes" onClick=${() => { haptic('light'); setInfo(true); }}><${Icon} name="info" size=${17} /></button>
       <button class="act-chev" aria-label=${open ? 'Collapse' : 'Expand'} onClick=${onToggle}><${Icon} name="down" size=${18} width=${2.4} /></button>
@@ -469,58 +474,96 @@ function FingerCard({ date, open, onToggle }) {
       ${[['f60', 0.6], ['f80', 0.8]].map(([k, p]) => html`<button class="tagc" style=${`height:30px;padding:0 10px;border-radius:15px;border:0;font-size:12px;background:${feelers[k] ? 'color-mix(in srgb, var(--yellow) 30%, transparent)' : 'color-mix(in srgb, var(--yellow) 10%, transparent)'};color:var(--yellow-text)`} onClick=${() => setFeeler(k)}>${Math.round(p * 100)}%${working ? ` · ${fmtW(Math.round(working * p * 2) / 2)} lb` : ''} ${feelers[k] ? '✓' : ''}</button>`)}
     </div>
     <div class="between">
-      <span class="small muted">${last ? `Last: ${fmtW(last.weight)} lb${last.feel ? (last.feel === 'solid' ? ', felt solid' : ', felt off') : ''}` : 'No previous session for this grip'}</span>
+      <span class="small muted">${last ? `Last: ${fmtW(last.weight)} lb` : 'No previous session for this grip'}</span>
       ${sugg != null && html`<span class="pill">Today: ${fmtW(sugg)} lb</span>`}
     </div>
     <div class="row" style="gap:8px;font-size:11px;font-weight:600;color:var(--faint);letter-spacing:.3px"><span style="width:18px"></span><span style="flex:1;text-align:center">LEFT</span><span style="flex:1;text-align:center">RIGHT</span></div>
     <div class="stack" style="gap:6px">
       ${Array.from({ length: perGrip }, (_, i) => html`<div class="row" style="gap:8px"><span style="width:18px;font-size:13px;font-weight:700;color:var(--muted);text-align:center">${i + 1}</span>${cell('L', i)}${cell('R', i)}</div>`)}
     </div>
-    <div class="row">
-      <button class=${'btn sm ' + (ff.feel === 'solid' ? '' : 'ghost')} style=${'flex:1;' + (ff.feel === 'solid' ? 'background:var(--finger);color:#1F1600' : '')} onClick=${() => haptic('select') || store.put('fingerday', { feel: ff.feel === 'solid' ? null : 'solid' }, { id: `ff:${date}`, date })}>Felt solid</button>
-      <button class=${'btn sm ' + (ff.feel === 'off' ? 'soft' : 'ghost')} style="flex:1" onClick=${() => haptic('select') || store.put('fingerday', { feel: ff.feel === 'off' ? null : 'off' }, { id: `ff:${date}`, date })}>Felt off today</button>
-    </div>
     </div>`}
     ${info && html`<${FingerInfo} onClose=${() => setInfo(false)} />`}
   </section>`;
 }
 
-// ======================= Run =======================
-function RunCard({ date, planned, open, onToggle }) {
-  const w = useWatch(`run:${date}`, date, 'run');
-  const r = w.rec;
-  const lastRun = store.all('run').filter((x) => x.date < date && (x.data.durationSec || x.data.distance)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-  const dur = r.durationSec ?? (w.elapsed ? Math.round(w.elapsed / 1000) : '');
-  const save = (f) => store.put('run', f, { id: `run:${date}`, date });
-  const pace = r.distance && dur ? dur / r.distance : null;
-  const logged = Boolean(r.durationSec || r.distance);
-  async function stop() {
-    await w.stop();
-    await save({ durationSec: Math.round(w.elapsed / 1000) });
+// ======================= Run (added when you run; typed in, no timer) =======================
+// Duration accepts minutes ("32", "32.5") or mm:ss ("32:30").
+function parseDur(v) {
+  const s = String(v || '').trim();
+  if (!s) return null;
+  if (s.includes(':')) {
+    const [m, sec] = s.split(':').map(Number);
+    return Number.isFinite(m) ? Math.round(m * 60 + (Number(sec) || 0)) : null;
   }
-  const summary = logged ? `${r.durationSec ? day.clock(r.durationSec * 1000) : '—'} · ${r.distance ?? '—'} mi${r.incline != null ? ` · ${r.incline}%` : ''}` : lastRun ? `Last ${lastRun.data.distance || '—'} mi on ${day.pretty(lastRun.date)}` : 'Own timer, separate from the workout';
+  const m = Number(s.replace(',', '.'));
+  return m > 0 ? Math.round(m * 60) : null;
+}
+
+function RunCard({ date, open, onToggle, onRemove }) {
+  const r = store.data(`run:${date}`) || {};
+  const lastRun = store.all('run').filter((x) => x.date < date && (x.data.durationSec || x.data.distance)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const save = (f) => store.put('run', f, { id: `run:${date}`, date });
+  const pace = r.distance && r.durationSec ? r.durationSec / r.distance : null;
+  const logged = Boolean(r.durationSec || r.distance);
+  const summary = logged ? [r.durationSec && day.clock(r.durationSec * 1000), r.distance && `${r.distance} mi`, r.incline != null && r.incline !== '' && `${r.incline}%`].filter(Boolean).join(' · ') : lastRun ? `Last ${lastRun.data.distance || '—'} mi on ${day.pretty(lastRun.date)}` : 'Time, distance and incline';
+  const field = 'background:transparent;border:0;font-family:var(--rounded);font-size:20px;font-weight:700;width:100%;outline:none;padding:0';
   return html`<section class=${'card act' + (open ? ' open' : '')} style="--act-c:#0A84FF">
     <div class="act-top">
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
         <span class="ex-badge" style=${logged ? 'background:#30D158;color:#04150A' : 'background:color-mix(in srgb, var(--blue) 20%, transparent)'}>${logged ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="run" size=${19} stroke="#0A84FF" />`}</span>
-        <span class="grow" style="min-width:0"><span class="t">Run${planned ? '' : ' · extra'}</span><span class="small muted">${summary}</span></span>
+        <span class="grow" style="min-width:0"><span class="t">Run</span><span class="small muted">${summary}</span></span>
       </button>
-      <span class="num" style="font-size:16px;font-weight:700;color:var(--run)">${day.clock(w.elapsed)}</span>
-      <button class="btn sm" style="height:32px;padding:0 12px;background:var(--run);color:#fff" onClick=${w.running ? stop : w.start}>${w.running ? 'Stop' : w.elapsed ? 'Resume' : 'Start'}</button>
       <button class="act-chev" aria-label=${open ? 'Collapse' : 'Expand'} onClick=${onToggle}><${Icon} name="down" size=${18} width=${2.4} /></button>
     </div>
     ${open && html`<div class="act-body">
-    <div class="grid3">
-      <label class="mini"><span class="k">DURATION</span><input style="background:transparent;border:0;font-size:20px;font-weight:700;width:100%;outline:none;padding:0" placeholder="mm:ss" key=${'d' + dur} defaultValue=${dur !== '' ? day.clock(dur * 1000) : ''} onChange=${(e) => save({ durationSec: day.parseClock(e.target.value) })} aria-label="Run duration" /></label>
-      <label class="mini"><span class="k">DISTANCE (mi)</span><input inputmode="decimal" style="background:transparent;border:0;font-size:20px;font-weight:700;width:100%;outline:none;padding:0" placeholder="0" key=${'m' + (r.distance ?? '')} defaultValue=${r.distance ?? ''} onChange=${(e) => save({ distance: e.target.value === '' ? null : Number(e.target.value.replace(',', '.')) })} aria-label="Run distance in miles" /></label>
-      <label class="mini"><span class="k">INCLINE (%)</span><input inputmode="decimal" style="background:transparent;border:0;font-size:20px;font-weight:700;width:100%;outline:none;padding:0" placeholder="0" key=${'i' + (r.incline ?? '')} defaultValue=${r.incline ?? ''} onChange=${(e) => save({ incline: e.target.value === '' ? null : Number(e.target.value.replace(',', '.')) })} aria-label="Incline percent" /></label>
-    </div>
-    <span class="small muted">${pace ? `Pace ${day.clock(pace * 1000)} / mi · ` : ''}${logged ? 'Saved' : 'Duration fills in when you stop the run timer'}</span>
+      <div class="grid3">
+        <label class="mini"><span class="k">Time (min)</span><input style=${field} inputmode="decimal" placeholder="mm:ss" key=${'d' + (r.durationSec ?? '')} defaultValue=${r.durationSec ? day.clock(r.durationSec * 1000) : ''} aria-label="Run time" onChange=${(e) => save({ durationSec: parseDur(e.target.value) })} /></label>
+        <label class="mini"><span class="k">Distance (mi)</span><input style=${field} inputmode="decimal" placeholder="0" key=${'m' + (r.distance ?? '')} defaultValue=${r.distance ?? ''} aria-label="Run distance" onChange=${(e) => save({ distance: e.target.value === '' ? null : Number(e.target.value.replace(',', '.')) })} /></label>
+        <label class="mini"><span class="k">Incline (%)</span><input style=${field} inputmode="decimal" placeholder="0" key=${'i' + (r.incline ?? '')} defaultValue=${r.incline ?? ''} aria-label="Run incline" onChange=${(e) => save({ incline: e.target.value === '' ? null : Number(e.target.value.replace(',', '.')) })} /></label>
+      </div>
+      <div class="between"><span class="small muted">${pace ? `Pace ${day.clock(pace * 1000)} per mile` : 'Saved as you type'}</span>
+        <button class="link-btn danger" onClick=${async () => { haptic('warn'); await store.remove(`run:${date}`); onRemove(); }}>Remove run</button></div>
     </div>`}
   </section>`;
 }
 
-// ======================= Workout view =======================
+// ======================= Stretch (timer + notes) =======================
+function StretchCard({ date, open, onToggle, onRemove }) {
+  const w = useWatch(`stretch:${date}`, date, 'stretch');
+  const r = w.rec;
+  const save = (f) => store.put('stretch', f, { id: `stretch:${date}`, date });
+  const logged = Boolean(r.durationMs || r.notes);
+  const summary = w.running ? 'Timer running' : logged ? [r.durationMs && `${Math.round(r.durationMs / 60000)} min`, r.notes].filter(Boolean).join(' · ') : 'Timer and notes';
+  return html`<section class=${'card act' + (open ? ' open' : '')} style="--act-c:#64D2FF">
+    <div class="act-top">
+      <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
+        <span class="ex-badge" style=${logged && !w.running ? 'background:#30D158;color:#04150A' : 'background:color-mix(in srgb, var(--teal) 20%, transparent)'}>${logged && !w.running ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="stretch" size=${19} stroke="#64D2FF" />`}</span>
+        <span class="grow" style="min-width:0"><span class="t">Stretch</span><span class="small muted">${summary}</span></span>
+      </button>
+      <span class="num rnd" style="font-size:16px;font-weight:700;color:var(--teal)">${day.clock(w.elapsed)}</span>
+      <button class="btn sm" style="height:32px;padding:0 12px;background:var(--teal);color:#00202B" onClick=${w.running ? w.stop : w.start}>${w.running ? 'Stop' : w.elapsed ? 'Resume' : 'Start'}</button>
+      <button class="act-chev" aria-label=${open ? 'Collapse' : 'Expand'} onClick=${onToggle}><${Icon} name="down" size=${18} width=${2.4} /></button>
+    </div>
+    ${open && html`<div class="act-body">
+      <textarea class="input" rows="3" placeholder="What you stretched, how it felt" key=${'n' + (r.notes ? 1 : 0)} defaultValue=${r.notes || ''} aria-label="Stretch notes" onChange=${(e) => save({ notes: e.target.value.trim() })}></textarea>
+      <div class="between"><span class="small muted">${w.elapsed ? `${day.clock(w.elapsed)} so far` : 'Start the timer when you begin'}</span>
+        <button class="link-btn danger" onClick=${async () => { haptic('warn'); await store.remove(`stretch:${date}`); onRemove(); }}>Remove stretch</button></div>
+    </div>`}
+  </section>`;
+}
+
+// Finishing a workout stops everything that's still counting: rest, climbing and stretch timers.
+async function stopAllTimers(date) {
+  stopRest();
+  for (const [id, type] of [[`cs:${date}`, 'climbsession'], [`stretch:${date}`, 'stretch']]) {
+    const rec = store.data(id);
+    if (rec?.startedAt && !rec.stoppedAt) {
+      const elapsed = (rec.accMs || 0) + (Date.now() - rec.startedAt);
+      await store.put(type, { accMs: elapsed, startedAt: null, stoppedAt: Date.now(), durationMs: elapsed }, { id, date });
+    }
+  }
+}
+
 const SPLIT_COLOR = { push: '#FF9F0A', pull: '#0A84FF', legs: '#30D158' };
 
 export function WorkoutView({ date, setDate }) {
@@ -533,11 +576,13 @@ export function WorkoutView({ date, setDate }) {
   const extraIds = (session.extra || []).filter((id) => !plan.exercises.includes(id));
   const [openKey, setOpenKey] = useState(undefined);
   const [extraRun, setExtraRun] = useState(false);
+  const [extraStretch, setExtraStretch] = useState(false);
   const [adding, setAdding] = useState(false);
   const rest = D.isRestDay(plan) && !exIds.length;
   const hasRun = Boolean(store.data(`run:${date}`));
-  const showRun = plan.run || hasRun || extraRun;
-  useEffect(() => setOpenKey(undefined), [date]);
+  const showRun = hasRun || extraRun;
+  const showStretch = Boolean(store.data(`stretch:${date}`)) || extraStretch;
+  useEffect(() => { setOpenKey(undefined); setExtraRun(false); setExtraStretch(false); }, [date]);
 
   // default: open the first thing not done yet
   const grips = store.setting('grips', ['Half crimp', 'Open hand']);
@@ -547,6 +592,7 @@ export function WorkoutView({ date, setDate }) {
     ...(plan.finger ? [['finger', D.fingerSets(date).filter((s) => s.done).length >= holdsTotal]] : []),
     ...exIds.map((id) => [id, D.setsFor(date, id).some((s) => s.data.done)]),
     ...(showRun ? [['run', Boolean(store.data(`run:${date}`)?.durationSec || store.data(`run:${date}`)?.distance)]] : []),
+    ...(showStretch ? [['stretch', Boolean(store.data(`stretch:${date}`)?.durationMs)]] : []),
   ];
   const open = openKey === undefined ? order.find(([, done]) => !done)?.[0] ?? null : openKey;
   const toggle = (k) => () => { haptic('light'); setOpenKey(open === k ? null : k); };
@@ -567,15 +613,15 @@ export function WorkoutView({ date, setDate }) {
     if (s.length) exDone++;
   }
 
-  const startW = () => { haptic('medium'); store.put('session', { startedAt: Date.now(), finishedAt: null, plan: plan.name }, { id: `ses:${date}`, date }); };
-  const finishW = () => { haptic('success'); store.put('session', { finishedAt: Date.now(), durationMs: Date.now() - session.startedAt }, { id: `ses:${date}`, date }); toast('Workout saved', 'check'); };
+  const startW = () => { haptic('medium'); store.put('session', { startedAt: Date.now(), finishedAt: null, plan: plan.name, ...D.routineTag('gym') }, { id: `ses:${date}`, date }); };
+  const finishW = async () => { haptic('success'); await stopAllTimers(date); store.put('session', { finishedAt: Date.now(), durationMs: Date.now() - session.startedAt }, { id: `ses:${date}`, date }); toast('Workout saved', 'check'); };
   const reopen = () => { haptic('select'); store.put('session', { finishedAt: null }, { id: `ses:${date}`, date }); };
   const removeExtra = (id) => { haptic('warn'); store.put('session', { extra: extraIds.filter((x) => x !== id) }, { id: `ses:${date}`, date }); };
 
   return html`<${Page} title=${plan.name} sub=${daySub(date)} right=${html`<${DateNav} date=${date} setDate=${setDate} />`}>
     <${WeekStrip} date=${date} setDate=${setDate} />
     ${!rest && html`<section class="hero" style=${`--hero-tint:${hexA(color, 0.26)}`}>
-      <div class="hc-head" style=${`--hc:${tc(color)}`}><${Icon} name="clock" size=${16} width=${2.4} /><span>Session</span><span class="when">${session.finishedAt ? 'Finished' : running ? 'In progress' : 'Not started'}</span></div>
+      <div class="hc-head" style=${`--hc:${tc(color)}`}><${Icon} name="clock" size=${16} width=${2.4} /><span>${D.activeRoutine('gym')?.name || 'Session'}</span><span class="when">${session.finishedAt ? 'Finished' : running ? 'In progress' : 'Not started'}</span></div>
       <div class="row" style="gap:14px">
         <${Ring} value=${exIds.length ? exDone / exIds.length : 0} size=${62} width=${7} color=${color}><${Icon} name="workout" size=${22} stroke=${color} width=${2.2} /></${Ring}>
         <div class="grow">
@@ -598,10 +644,14 @@ export function WorkoutView({ date, setDate }) {
     ${exIds.length > 0 && html`<div class="sec-label"><span>Lifts</span><span style="text-transform:none;letter-spacing:0">${exDone} of ${exIds.length}</span></div>`}
     ${exIds.map((id, i) => html`<${ExerciseCard} key=${id + date} exId=${id} idx=${i} date=${date} open=${open === id} onToggle=${toggle(id)} isExtra=${extraIds.includes(id)} onRemoveExtra=${() => removeExtra(id)} />`)}
     <button class="btn dashed" onClick=${() => { haptic('light'); setAdding(true); }}><${Icon} name="plus" size=${18} /> Add exercise</button>
-    ${showRun && html`<div class="sec-label"><span>Cardio</span></div>`}
-    ${showRun && html`<${RunCard} date=${date} planned=${plan.run} open=${open === 'run'} onToggle=${toggle('run')} />`}
-    ${!showRun && html`<button class="btn dashed" onClick=${() => { haptic('light'); setExtraRun(true); setOpenKey('run'); }}><${Icon} name="run" size=${18} /> Add a run</button>`}
-    ${rest && !plan.run && html`<p class="muted" style="text-align:center">Rest day. Recover well.</p>`}
+    ${(showRun || showStretch) && html`<div class="sec-label"><span>Cardio and mobility</span></div>`}
+    ${showRun && html`<${RunCard} date=${date} open=${open === 'run'} onToggle=${toggle('run')} onRemove=${() => setExtraRun(false)} />`}
+    ${showStretch && html`<${StretchCard} date=${date} open=${open === 'stretch'} onToggle=${toggle('stretch')} onRemove=${() => setExtraStretch(false)} />`}
+    ${(!showRun || !showStretch) && html`<div class="grid2" style="gap:8px">
+      ${!showRun && html`<button class="btn dashed" onClick=${() => { haptic('light'); setExtraRun(true); setOpenKey('run'); }}><${Icon} name="plus" size=${18} /> Run</button>`}
+      ${!showStretch && html`<button class="btn dashed" onClick=${() => { haptic('light'); setExtraStretch(true); setOpenKey('stretch'); }}><${Icon} name="plus" size=${18} /> Stretch</button>`}
+    </div>`}
+    ${rest && html`<p class="muted" style="text-align:center">Rest day. Recover well.</p>`}
     ${adding && html`<${AddExerciseSheet} date=${date} onClose=${() => setAdding(false)} />`}
   </${Page}>`;
 }

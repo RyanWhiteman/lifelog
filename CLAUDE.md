@@ -46,6 +46,10 @@ Deploy › Manage deployments › pencil › Version: New version › Deploy. Th
 - Foods carry `brand` and `notes`: use them when researching a food's exact label.
 - `daily:<date>` records are a generated one-row-per-day summary for analysis (`dailySummary()`); add new fields there when a new kind of data arrives and bump `DAILY_V`. Read `DATA.md` before analysing data or adding an integration; keep it current.
 - Every record that an integration writes gets `source`, `externalId`, `importedAt` (see DATA.md).
-- Tallies (`counter` + `tally`) are generic counters on Today (default Cigarettes and Drinks). New things to count need no code, just a counter.
+- Tallies (`counter` + `tally`) are generic counters on Today (default Beers and Liquor, both `group: 'drinks'`). New things to count need no code, just a counter.
+- Habits have `startOn`/`endedOn`; never delete or plainly archive one the owner "switches out": stop it (endedOn) so past days keep it and later days don't. `category: 'misc'` habits get the Misc stats page.
+- Routines: the owner's gym plan is `PPL Routine A`, his finger protocol `Block Lift Routine A`. When he changes programs, create a new routine record (B, C…) and make it active; don't edit the old one.
+- Runs are optional add-ons (typed time/distance/incline, no timer); stretch has a timer and notes. Finishing a workout stops all timers (`stopAllTimers`).
+- Nutrition targets come from `targetFor()` (profile: man, 20, 5'10"). Stats default range is 1W. The app blocks zoom; keep inputs at 16px or more.
 - Everything is timestamped by `store.put()` (`loggedAt`, `loggedAtMs`, `editedAt`); never bypass it. New counted things keep per-tap `times` (`D.tapTimes`); new kinds of entries should be added to `dayEvents()` so they appear in the log book (Today › Log book).
 - Foods log by servings or grams (`logBy`, remembered per food); show amounts in the unit they were logged in.

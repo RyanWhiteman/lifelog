@@ -40,13 +40,17 @@ function HabitEditor({ id, weekday, onBack }) {
     if (!h.name.trim()) return toast('Name the habit');
     const order = existing?.order ?? Math.max(-1, ...store.all('habit').map((x) => x.data.order ?? 0)) + 1;
     const target = h.kind === 'count' ? Math.max(1, Number(h.target) || 2) : 1;
-    await store.put('habit', { ...h, name: h.name.trim(), target, order, days: h.days.length ? h.days : [weekday] }, { id: id || undefined, merge: false });
+    // a new habit counts from today, so it never lowers earlier days' completion
+    const startOn = existing ? h.startOn : day.today();
+    await store.put('habit', { ...h, name: h.name.trim(), target, order, days: h.days.length ? h.days : [weekday], ...(startOn ? { startOn } : {}) }, { id: id || undefined, merge: false });
     toast('Saved');
     onBack();
   }
+  // Stopping keeps every past day as it was; from today the habit is gone and no longer counts.
   async function del() {
-    if (!confirm(`Delete "${h.name}"? Its past check-ins stay in your history.`)) return;
-    await store.put('habit', { archived: true }, { id });
+    if (!confirm(`Stop "${h.name}" from today? Past days keep their check-ins, and it stops counting toward your completion from today.`)) return;
+    haptic('warn');
+    await store.put('habit', { endedOn: day.today(), archived: true }, { id });
     onBack();
   }
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
@@ -70,6 +74,7 @@ function HabitEditor({ id, weekday, onBack }) {
           return html`<button class=${'chip' + (on ? ' on' : '')} onClick=${() => { haptic('select'); if (!on) set({ kind: k }); }}>${KIND_LABEL[k]}</button>`;
         })}
       </div></div>
+      <div class="between"><span><span style="font-weight:600">Misc habit</span><br /><span class="small muted">Grouped with your other misc habits in Stats</span></span><${Toggle} on=${h.category === 'misc'} label="Misc habit" onChange=${(v) => set({ category: v ? 'misc' : null })} /></div>
       ${h.kind === 'count' && html`<label class="field"><span>Times per day</span><input class="input" inputmode="numeric" value=${h.target} onInput=${(e) => set({ target: e.target.value })} /></label>
 `}
       ${h.kind === 'auto' && html`<p class="small muted">You tick this yourself. ${h.auto === 'protein' ? "The row shows today's protein next to it as a reminder." : "The row shows today's plan next to it."}</p>`}
@@ -81,7 +86,7 @@ function HabitEditor({ id, weekday, onBack }) {
       </div>
       <div class="row"><button class="btn ghost sm" onClick=${() => set({ days: [0, 1, 2, 3, 4, 5, 6] })}>Every day</button><button class="btn ghost sm" onClick=${() => set({ days: [1, 2, 3, 4, 5] })}>Weekdays</button></div></div>
       <button class="btn block" onClick=${save}>Save habit</button>
-      ${existing && html`<button class="btn danger block" onClick=${del}>Delete habit</button>`}
+      ${existing && html`<button class="btn danger block" onClick=${del}>Stop this habit</button>`}
     </section>
   </div>`;
 }
@@ -116,8 +121,7 @@ function ScheduleEditor({ dow, onBack }) {
         set(src ? { ...src } : { name: n });
       }}>${n}</button>`)}</div>
       ${toggleRow('Climbing session', 'climb', 'Timer, climbs with notes, boards/gyms')}
-      ${toggleRow('Finger training', 'finger', 'After climbing; ticks 1 of the finger habit')}
-      ${toggleRow('Run', 'run', 'Its own timer, separate from the workout')}
+      ${toggleRow('Finger training', 'finger', 'After climbing')}
     </section>
     <section class="card">
       <div class="card-title"><h2>Exercises (in order)</h2></div>
@@ -167,6 +171,8 @@ function ExerciseEditor({ id, onBack }) {
         <label class="field"><span>Rep range high</span><input class="input" inputmode="numeric" value=${e.repMax} onInput=${(ev) => set({ repMax: ev.target.value })} /></label>
       </div>
       <p class="small muted">Suggestions: hit the top of the rep range on every set and the app suggests adding one weight step next time; otherwise it suggests one more rep at the same weight.</p>
+      <label class="field"><span>Variations (optional, comma separated)</span><input class="input" value=${(e.variants || []).join(', ')} onInput=${(ev) => set({ variants: ev.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} placeholder="e.g. Rope, Straight bar" aria-label="Variations" /></label>
+      ${e.variants?.length > 0 && html`<p class="small muted" style="margin-top:-6px">You pick one each session; last time and today's target follow the one you pick.</p>`}
       ${e.name.trim() && html`<button class="btn ghost sm" onClick=${() => { haptic('select'); setMus(!mus); }}>${mus ? 'Hide muscles worked' : 'Show muscles worked'}</button>`}
       ${mus && html`<${MuscleList} muscles=${musclesFor(e)} region=${D.REGIONS.find((r) => r.key === D.regionOf(e)) || D.REGIONS[0]} />`}
       <button class="btn block" onClick=${save}>Save exercise</button>
@@ -252,6 +258,33 @@ function Locations({ onBack }) {
   </div>`;
 }
 
+// ======================= Routines =======================
+function RoutinePage({ id, onBack }) {
+  const r = store.data(id);
+  if (!r) return null;
+  const key = r.kind === 'finger' ? 'activeFingerRoutine' : 'activeRoutine';
+  const active = store.setting(key, null) === id;
+  const tagged = r.kind === 'finger' ? store.all('fingerset').filter((s) => s.data.routineId === id) : store.all('session').filter((s) => s.data.routineId === id);
+  const days = new Set(tagged.map((s) => s.date)).size;
+  const sched = r.schedule || {};
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
+    <${Back} onBack=${onBack} title=${r.name} />
+    <section class="card">
+      <div class="between"><span class="small muted">${r.kind === 'finger' ? 'Finger training' : 'Gym'} routine · since ${day.pretty(r.startedOn)}</span>${active && html`<span class="pill">Active</span>`}</div>
+      ${r.notes && html`<p>${r.notes}</p>`}
+      ${r.protocol && html`<p>${r.protocol}</p>`}
+      <p class="small muted">${days} ${r.kind === 'finger' ? 'finger sessions' : 'workouts'} logged under this routine. Every set is tagged with its name in your sheet.</p>
+    </section>
+    ${r.kind !== 'finger' && html`<div class="group">${[0, 1, 2, 3, 4, 5, 6].map((wd) => {
+      const p = sched[wd] || {};
+      const names = (p.exercises || []).map((x) => store.data(x)?.name).filter(Boolean);
+      return html`<div class="group-row plain" style="align-items:flex-start;flex-direction:column;gap:2px"><span class="t">${day.DAY_NAMES[wd]} · ${p.name || 'Rest Day'}</span>${(names.length > 0 || p.climb) && html`<span class="small muted">${[p.climb && 'Climbing', p.finger && 'Finger training', ...names].filter(Boolean).join(', ')}</span>`}</div>`;
+    })}</div>`}
+    ${!active && html`<button class="btn block" onClick=${async () => { haptic('success'); await store.setSetting(key, id); toast(`${r.name} is active`, 'check'); onBack(); }}>Make this the active routine</button>`}
+    <p class="group-foot">This is a saved snapshot. Changing your weekly schedule doesn't change it; ask Claude to save a new routine (B, C…) when you switch programs.</p>
+  </div>`;
+}
+
 // ======================= Tallies =======================
 function TallyList({ go, onBack }) {
   const all = store.all('counter').sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
@@ -286,6 +319,7 @@ function CounterEditor({ id, onBack }) {
       <label class="field"><span>Name</span><input class="input" autofocus=${!existing} value=${c.name} onInput=${(e) => { const name = e.target.value; set(c.iconAuto !== false ? { name, icon: suggestIcon(name) || 'plus' } : { name }); }} placeholder="e.g. Cigarettes" /></label>
       <div class="field"><span>Icon</span><div class="chips">${['cigarette', 'drink', 'beer', 'coffee', 'pill', 'phone', 'food', 'plus', 'star', 'heart'].map((k) => html`<button class="chip" style=${c.icon === k ? `background:${habitColor(c.color)};color:#fff` : ''} aria-label=${k} onClick=${() => { haptic('select'); set({ icon: k, iconAuto: false }); }}><${Icon} name=${k} size=${18} /></button>`)}</div></div>
       <div class="field"><span>Colour</span><div class="chips">${COLORS.map((col) => html`<button aria-label=${'Colour ' + col} onClick=${() => { haptic('select'); set({ color: col }); }} style=${`width:36px;height:36px;border-radius:18px;border:0;box-shadow:${habitColor(c.color) === col ? `0 0 0 3px var(--card), 0 0 0 5.5px ${col}` : 'none'};background:${col}`}></button>`)}</div></div>
+      <div class="between"><span><span style="font-weight:600">Counts as a drink</span><br /><span class="small muted">Added to the combined drinks chart in Stats</span></span><${Toggle} on=${c.group === 'drinks'} label="Counts as a drink" onChange=${(v) => set({ group: v ? 'drinks' : null })} /></div>
       <label class="field"><span>Daily limit (optional)</span><input class="input" inputmode="numeric" value=${c.limit ?? ''} onInput=${(e) => set({ limit: e.target.value })} placeholder="No limit" /></label>
       <p class="small muted">With a limit, the count turns red above it and Stats shows how many days stayed under.</p>
       ${existing && html`<div class="between"><span>Show on Today</span><${Toggle} on=${!c.archived} label="Show on Today" onChange=${(v) => set({ archived: !v })} /></div>`}
@@ -302,7 +336,11 @@ function Goals({ onBack }) {
   const [grips, setGrips] = useState(store.setting('grips', ['Half crimp', 'Open hand']).join(', '));
   const [perGrip, setPerGrip] = useState(String(store.setting('fingerSetsPerGrip', 3)));
   const [steps, setSteps] = useState(String(store.setting('stepGoal', 10000)));
+  const p0 = store.setting('profile', null) || { sex: 'male', age: '', heightIn: '', activity: 'active' };
+  const [prof, setProf] = useState({ ...p0, ft: p0.heightIn ? String(Math.floor(p0.heightIn / 12)) : '', inch: p0.heightIn ? String(p0.heightIn % 12) : '', age: String(p0.age || '') });
   async function save() {
+    const hIn = (Number(prof.ft) || 0) * 12 + (Number(prof.inch) || 0);
+    if (Number(prof.age) > 0 && hIn > 0) await store.setSetting('profile', { sex: prof.sex, age: Number(prof.age), heightIn: hIn, activity: prof.activity });
     await store.setSetting('stepGoal', Math.max(0, Math.round(Number(String(steps).replace(/[,\s]/g, '')) || 0)));
     await store.setSetting('proteinGoal', g.map((v) => Number(v) || 0));
     await store.setSetting('runsPerWeek', runs.map((v) => Number(v) || 0));
@@ -316,6 +354,18 @@ function Goals({ onBack }) {
     <section class="card">
       <div class="card-title"><h2>Protein goal (g)</h2><button class="btn ghost sm" onClick=${() => setG(g.map(() => g[0]))}>Same every day</button></div>
       <div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">${day.DAY_SHORT.map((d, i) => html`<label class="field" style="gap:4px;align-items:center"><span>${d}</span><input class="num-input" inputmode="numeric" value=${g[i]} onInput=${(e) => { const n = [...g]; n[i] = e.target.value; setG(n); }} aria-label=${d + ' protein goal'} /></label>`)}</div>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">About you</h2>
+      <p class="small muted">Used for the recommended amounts in Stats › Nutrition. Weight comes from your latest weigh-in.</p>
+      <div class="grid3">
+        <label class="field"><span>Age</span><input class="input" inputmode="numeric" value=${prof.age} onInput=${(ev) => setProf({ ...prof, age: ev.target.value })} aria-label="Age" /></label>
+        <label class="field"><span>Height ft</span><input class="input" inputmode="numeric" value=${prof.ft} onInput=${(ev) => setProf({ ...prof, ft: ev.target.value })} aria-label="Height feet" /></label>
+        <label class="field"><span>in</span><input class="input" inputmode="numeric" value=${prof.inch} onInput=${(ev) => setProf({ ...prof, inch: ev.target.value })} aria-label="Height inches" /></label>
+      </div>
+      <${Segmented} label="Sex" value=${prof.sex} onChange=${(v) => setProf({ ...prof, sex: v })} options=${[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]} />
+      <div class="field"><span>Activity level</span><div class="chips">${Object.entries(D.ACTIVITY).map(([k, v]) => html`<button class=${'chip' + (prof.activity === k ? ' on' : '')} onClick=${() => { haptic('select'); setProf({ ...prof, activity: k }); }}>${v}</button>`)}</div></div>
+      ${prof.sex !== 'male' && html`<p class="small muted">Personal vitamin and calorie targets are set up for men 19–30 for now; other profiles use the standard daily values.</p>`}
     </section>
     <section class="card">
       <h2 style="font-size:17px;font-weight:700">Daily steps</h2>
@@ -373,6 +423,18 @@ function Account({ onBack, onSignOut }) {
       <input class="input" type="password" autocomplete="new-password" placeholder="New password" value=${pw.next} onInput=${(e) => setPw({ ...pw, next: e.target.value })} aria-label="New password" />
       <input class="input" type="password" autocomplete="new-password" placeholder="New password again" value=${pw.again} onInput=${(e) => setPw({ ...pw, again: e.target.value })} aria-label="New password again" />
       <button class="btn" disabled=${busy || !pw.cur || !pw.next} onClick=${change}>${busy ? 'Changing…' : 'Change password'}</button>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Clear history</h2>
+      <p class="small muted">Deletes every entry dated before today: food, habit check-ins, tallies, weight, steps, workouts, climbs and runs. Your habits, foods, meals, exercises, schedule and routines stay.</p>
+      <button class="btn danger" onClick=${async () => {
+        const n = store.everything().filter((r) => r.date && r.date < day.today() && r.type !== 'setting').length;
+        if (!n) return toast('Nothing before today to clear');
+        if (!confirm(`Delete ${n} entries dated before today (${day.pretty(day.today())})? This can't be undone.`)) return;
+        haptic('warn');
+        const done = await D.clearBefore(day.today());
+        toast(`Cleared ${done} entries`, 'check');
+      }}>Clear everything before today</button>
     </section>
     <section class="card">
       <h2 style="font-size:17px;font-weight:700">Sign out</h2>
@@ -433,7 +495,7 @@ function DataPage({ onBack, syncState }) {
 // ======================= Edit home =======================
 function Home({ go, syncState }) {
   const [wd, setWd] = useState(day.weekday(day.today()));
-  const habits = store.all('habit').filter((h) => !h.data.archived && (h.data.days || []).includes(wd)).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
+  const habits = store.all('habit').filter((h) => D.habitActiveOn(h, day.today()) && (h.data.days || []).includes(wd)).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
   const sched = store.setting('schedule', {});
   async function move(i, d) {
     const j = i + d;
@@ -472,13 +534,22 @@ function Home({ go, syncState }) {
     <div class="group">
       ${day.DAY_SHORT.map((d, i) => {
         const p = sched[i] || { name: 'Rest Day' };
-        const extras = [p.climb && 'climb', p.finger && 'fingers', p.run && 'run'].filter(Boolean).join(' + ');
+        const extras = [p.climb && 'climb', p.finger && 'fingers'].filter(Boolean).join(' + ');
         return html`<button class="group-row plain" onClick=${() => go({ page: 'schedule', dow: i })}><span class="muted" style="width:38px;font-size:14px;font-weight:600">${d}</span><span class="grow" style="font-weight:500">${p.name}${extras ? html` <span class="muted small">· ${extras}</span>` : ''}</span><span class="chev"><${Icon} name="right" size=${15} width=${2.4} /></span></button>`;
       })}
     </div>
+    ${store.all('routine').length > 0 && html`<div class="group-head">Routines</div>
+    <div class="group">${store.all('routine').sort((a, b) => (a.data.kind < b.data.kind ? 1 : -1)).map((r) => {
+      const active = store.setting(r.data.kind === 'finger' ? 'activeFingerRoutine' : 'activeRoutine', null) === r.id;
+      return html`<button class="group-row" onClick=${() => go({ page: 'routine', id: r.id })}>
+        <span class="ico-tile" style=${`background:${r.data.kind === 'finger' ? '#E0A100' : '#FF9F0A'}`}><${Icon} name=${r.data.kind === 'finger' ? 'finger' : 'workout'} size=${17} stroke="#fff" /></span>
+        <span class="grow"><span class="t" style="display:block">${r.data.name}</span><span class="small muted">${r.data.kind === 'finger' ? 'Finger training' : 'Gym'} · since ${day.pretty(r.data.startedOn)}${active ? ' · active' : ''}</span></span>
+        <span class="chev"><${Icon} name="right" size=${15} /></span>
+      </button>`;
+    })}</div>`}
     <div class="group-head">Tallies</div>
     <div class="group">
-      ${navRow('plus', '#8E8E93', 'Things you count', store.all('counter').filter((x) => !x.data.archived).map((x) => x.data.name).join(' · ') || 'Cigarettes, drinks, anything', 'tallies')}
+      ${navRow('plus', '#8E8E93', 'Things you count', store.all('counter').filter((x) => !x.data.archived).map((x) => x.data.name).join(' · ') || 'Beers, liquor, anything', 'tallies')}
     </div>
     <div class="group-head">Library</div>
     <div class="group">
@@ -517,6 +588,7 @@ export function EditView({ syncState, onSignOut, initial }) {
     case 'data': return html`<${DataPage} onBack=${back} syncState=${syncState} />`;
     case 'account': return html`<${Account} onBack=${back} onSignOut=${onSignOut} />`;
     case 'tallies': return html`<${TallyList} go=${go} onBack=${back} />`;
+    case 'routine': return html`<${RoutinePage} id=${cur.id} onBack=${back} />`;
     case 'counter': return html`<${CounterEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
     default: return html`<${Home} go=${go} syncState=${syncState} />`;
   }

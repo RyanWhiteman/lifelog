@@ -8,7 +8,7 @@ import { LineChart, BarChart, Spark, HeatGrid, HBars, MiniBars, DayChart } from 
 import { ProgressView, MuscleList } from './workout.js';
 import { musclesFor, MUSCLES } from '../muscles.js';
 
-const RANGES = ['1M', '3M', '6M', '1Y', 'All'];
+const RANGES = ['1W', '1M', '3M', '6M', '1Y', 'All'];
 const GREEN = '#30D158';
 
 function dates(from, to) {
@@ -157,7 +157,22 @@ function Home({ from, to, push }) {
       chart=${html`<${MiniBars} values=${weekCounts} color="#FF9F0A" width=${96} />`} onClick=${() => push({ page: 'training' })} />
     <${HC} icon="climb" color="var(--purple)" title="Climbing" value=${cm.peak != null ? `V${cm.peak}` : '—'} unit="best" sub=${`${vByDate.size} sessions · ${cm.sends} sends`}
       chart=${vSeries.length > 1 && html`<${Spark} values=${vSeries.slice(-20)} color="#BF5AF2" width=${110} height=${34} />`} onClick=${() => push({ page: 'climbing' })} />
-    ${D.tallyCounters().map((c) => {
+    ${D.tallyCounters().some((c) => c.data.group === 'drinks') && (() => {
+      const ids = D.tallyCounters().filter((c) => c.data.group === 'drinks').map((c) => c.id);
+      const tot = (d) => ids.reduce((a, id) => a + D.tallyOn(id, d), 0);
+      const ds = dates(from, to);
+      const total = ds.reduce((a, d) => a + tot(d), 0);
+      return html`<${HC} icon="drink" color="var(--purple)" title="Drinks" value=${fmtW(D.round(total / Math.max(1, ds.length), 1))} unit="a day" sub=${`${total} in this range · ${ds.filter((d) => tot(d) === 0).length} days with none`}
+        chart=${html`<${MiniBars} values=${dates(day.addDays(to, -13), to).map(tot)} color="#BF5AF2" />`} onClick=${() => push({ page: 'drinks' })} />`;
+    })()}
+    ${D.miscHabits().length > 0 && (() => {
+      const pts = D.miscDays(from, to);
+      const done = pts.reduce((a, p) => a + p.done, 0);
+      const total = pts.reduce((a, p) => a + p.total, 0);
+      return html`<${HC} icon="star" color="var(--pink)" title="Misc habits" value=${total ? `${Math.round((done / total) * 100)}%` : '—'} unit="done" sub=${`${done} of ${total} check-ins · ${D.miscHabits().filter((h) => D.habitActiveOn(h, day.today())).length} active`}
+        chart=${html`<${MiniBars} values=${D.miscDays(day.addDays(to, -13), to).map((p) => p.value)} color="#FF375F" />`} onClick=${() => push({ page: 'misc' })} />`;
+    })()}
+    ${D.tallyCounters().filter((c) => c.data.group !== 'drinks').map((c) => {
       const start = D.tallyStart(c.id);
       const pts = start ? D.tallyDays(c.id, start > from ? start : from, to) : [];
       const avg = mean(pts.map((p) => p.value));
@@ -370,6 +385,76 @@ function TallyPage({ id, from, to }) {
     ${pts.length > 13 && html`<${Card} title="By weekday"><${BarChart} label=${`Average ${c.name} by weekday`} bars=${byWd.map((v, i) => ({ label: day.DAY_SHORT[i].slice(0, 1), value: D.round(v, 1), color }))} valueFmt=${fmtV} height=${120} /></${Card}>`}`;
 }
 
+// ======================= Drinks: each kind and combined, by day or week =======================
+function DrinksPage({ from, to }) {
+  const [by, setBy] = useState('day');
+  const counters = D.tallyCounters().filter((c) => c.data.group === 'drinks');
+  const ds = dates(from, to);
+  const series = (ids) => {
+    const daily = ds.map((d) => ({ date: d, value: ids.reduce((a, id) => a + D.tallyOn(id, d), 0) }));
+    if (by === 'day') return daily;
+    // weeks starting on the first day of the range
+    const weeks = [];
+    for (let i = 0; i < daily.length; i += 7) {
+      const chunk = daily.slice(i, i + 7);
+      weeks.push({ label: day.pretty(chunk[0].date).replace(/^\w+, /, ''), value: chunk.reduce((a, p) => a + p.value, 0) });
+    }
+    return weeks;
+  };
+  const block = (title, ids, color) => {
+    const pts = series(ids);
+    const total = pts.reduce((a, p) => a + p.value, 0);
+    const avg = total / Math.max(1, pts.length);
+    return html`<section class="card">
+      <${Headline} label=${title} value=${fmtW(D.round(avg, 1))} unit=${by === 'day' ? 'a day' : 'a week'} sub=${`${total} total · ${pts.filter((p) => p.value === 0).length} ${by === 'day' ? 'days' : 'weeks'} with none`} color=${title === 'All drinks' ? null : tc(color)} />
+      ${by === 'day'
+        ? html`<${DayChart} label=${`${title} per day`} points=${pts} trend=${D.movingAverage(pts, 7)} from=${from} to=${to} color=${color} fmt=${(v) => fmtW(D.round(v, 1))} />`
+        : html`<${BarChart} label=${`${title} per week`} bars=${pts.map((p) => ({ label: p.label, value: p.value, color }))} height=${140} />`}
+    </section>`;
+  };
+  if (!counters.length) return html`<p class="muted">No drink counters. Turn on "Counts as a drink" for a tally in Edit › Things you count.</p>`;
+  return html`
+    <${Segmented} label="Group by" value=${by} onChange=${setBy} options=${[{ value: 'day', label: 'Daily' }, { value: 'week', label: 'Weekly' }]} />
+    ${counters.length > 1 && block('All drinks', counters.map((c) => c.id), '#BF5AF2')}
+    ${counters.map((c) => block(c.data.name, [c.id], habitColor(c.data.color)))}`;
+}
+
+// ======================= Misc habits: combined and one by one =======================
+function MiscPage({ from, to }) {
+  const all = D.miscHabits();
+  const [sel, setSel] = useState('all');
+  const [sort, setSort] = useState('best');
+  const ids = sel === 'all' ? null : [sel];
+  const pts = D.miscDays(from, to, ids);
+  const done = pts.reduce((a, p) => a + p.done, 0);
+  const total = pts.reduce((a, p) => a + p.total, 0);
+  const rows = all.map((h) => {
+    const p = D.miscDays(from, to, [h.id]);
+    const n = p.length;
+    const d = p.filter((x) => x.value === 100).length;
+    return { h, n, d, pct: n ? d / n : null, active: D.habitActiveOn(h, day.today()) };
+  }).filter((r) => r.n > 0 || r.active);
+  rows.sort((a, b) => (sort === 'best' ? (b.pct ?? -1) - (a.pct ?? -1) : sort === 'worst' ? (a.pct ?? 2) - (b.pct ?? 2) : (b.h.data.startOn || '') < (a.h.data.startOn || '') ? -1 : 1));
+  const name = sel === 'all' ? 'All misc habits' : store.data(sel)?.name;
+  return html`
+    <div class="chips scroll">
+      <button class=${'chip' + (sel === 'all' ? ' on' : '')} onClick=${() => { haptic('select'); setSel('all'); }}>All</button>
+      ${all.map((h) => html`<button class=${'chip' + (sel === h.id ? ' on' : '')} onClick=${() => { haptic('select'); setSel(h.id); }}>${h.data.name}${D.habitActiveOn(h, day.today()) ? '' : ' (stopped)'}</button>`)}
+    </div>
+    <section class="card">
+      <${Headline} label=${name} value=${total ? Math.round((done / total) * 100) : '—'} unit="% done" sub=${`${done} of ${total} check-ins${sel === 'all' ? ' · only habits active that day count' : ''}`} />
+      <${DayChart} label=${`${name} completion per day`} points=${pts} trend=${D.movingAverage(pts, 7)} from=${from} to=${to} color="#FF375F" fmt=${(v) => `${Math.round(v)}%`} />
+    </section>
+    <div class="between" style="padding:0 4px"><span class="tiny-label">Each misc habit</span>
+      <div style="width:200px"><${Segmented} label="Sort" value=${sort} onChange=${setSort} options=${[{ value: 'best', label: 'Best' }, { value: 'worst', label: 'Worst' }, { value: 'new', label: 'Newest' }]} /></div></div>
+    <div class="group">${rows.map((r) => html`<button class="group-row" onClick=${() => { haptic('select'); setSel(r.h.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+      <span class="ico-tile" style=${`background:${habitColor(r.h.data.color)};width:32px;height:32px;border-radius:16px`}><${Icon} name=${r.h.data.icon} size=${16} stroke="#fff" /></span>
+      <span class="grow" style="min-width:0"><span class="t" style="display:block">${r.h.data.name}</span><span class="small muted">${r.active ? `Since ${day.pretty(r.h.data.startOn || store.setting('startDate', day.today()))}` : `Stopped ${day.pretty(r.h.data.endedOn)}`} · ${r.d} of ${r.n} days</span></span>
+      <span class="rnd" style="font-weight:700">${r.pct != null ? `${Math.round(r.pct * 100)}%` : '—'}</span>
+    </button>`)}</div>
+    <p class="group-foot">A habit only counts on days it was active, so stopping one and starting another never lowers the other days.</p>`;
+}
+
 // ======================= Steps =======================
 function StepsPage({ from, to }) {
   const pts = D.stepDays(from, to);
@@ -432,12 +517,14 @@ function coverNote(cover) {
 function DvRow({ def, from, to, push }) {
   const s = nutStats(def.key, from, to);
   const has = s.cover > 0;
-  const pctDv = def.dv && has ? (s.avg / def.dv) * 100 : null;
-  const over = def.limit && pctDv > 100;
+  const tgt = D.targetFor(def.key, to);
+  const pctDv = tgt && has ? (s.avg / tgt.value) * 100 : null;
+  const over = tgt?.limit && pctDv > 100;
   return html`<button class="dv-row" onClick=${() => push({ page: 'nutrient', key: def.key })}>
     <div class="between"><span style="font-weight:600;font-size:16px">${def.label}</span>
       <span class="row" style="gap:6px"><span class="num small" style=${`font-weight:600;color:${over ? 'var(--red)' : 'var(--text2)'}`}>${has ? `${fmtN(s.avg, def)} ${def.unit}` : '—'}</span>${pctDv != null && html`<span class="num small muted" style="min-width:42px;text-align:right">${Math.round(pctDv)}%</span>`}<span class="chev"><${Icon} name="right" size=${14} width=${2.4} /></span></span></div>
-    ${def.dv && html`<div class="meter"><i style=${`width:${Math.min(100, pctDv || 0)}%;background:${over ? 'var(--red)' : tc(nutColor(def))}`}></i></div>`}
+    ${tgt && html`<div class="meter"><i style=${`width:${Math.min(100, pctDv || 0)}%;background:${over ? 'var(--red)' : tc(nutColor(def))}`}></i></div>`}
+    ${tgt && html`<span class="small faint">${tgt.label}: ${fmtW(tgt.value)} ${def.unit} a day</span>`}
   </button>`;
 }
 
@@ -467,6 +554,7 @@ function NutritionPage({ from, to, push }) {
       <${DayChart} label="Calories per day with 7-day trend" points=${cal.pts} trend=${cal.trend} trendLo=${cal.trendLo} trendHi=${cal.trendHi} from=${from} to=${to} color="#FF375F" />
       <${ChartLegend} color="#FF375F" s=${cal} />
     </section>
+    <${DailyTargets} from=${from} to=${to} push=${push} />
     <div class="section-h"><h2>Macros</h2></div>
     ${macro(D.nutrient('protein'), pro, n ? `${hit} of ${n} days reached ${goal} g` : 'Log some food')}
     ${macro(D.nutrient('carbs'), carb, 'Fiber and sugars inside')}
@@ -485,17 +573,45 @@ function NutritionPage({ from, to, push }) {
     <p class="group-foot">Calories and protein count the moment you add them. Carbs, fats, vitamins and minerals come from your saved foods, and fill in for past days when a food's full nutrients are added.</p>`;
 }
 
+// What you need each day, next to what you average: calories, protein, carbs and fat.
+function DailyTargets({ from, to, push }) {
+  const rows = ['calories', 'protein', 'carbs', 'fat'].map((k) => ({ def: D.nutrient(k), t: D.targetFor(k, to), s: nutStats(k, from, to) })).filter((x) => x.t);
+  if (!rows.length) return null;
+  const p = D.profile();
+  return html`<${Card} title="Your daily targets">
+    <div class="stack" style="gap:10px">${rows.map(({ def, t, s }) => {
+      const has = s.cover > 0;
+      const pct = has ? Math.min(100, (s.avg / (t.hi || t.value)) * 100) : 0;
+      return html`<button class="dv-row" style="padding:0" onClick=${() => push({ page: 'nutrient', key: def.key })}>
+        <div class="between"><span style="font-weight:600">${def.label}</span><span class="small num"><span style="font-weight:600">${has ? fmtN(s.avg, def) : '—'}</span><span class="muted"> / ${t.lo ? `${fmtW(t.lo)}–${fmtW(t.hi)}` : fmtW(t.value)} ${def.unit}</span></span></div>
+        <div class="meter"><i style=${`width:${pct}%;background:${tc(def.color)}`}></i></div>
+        <span class="small faint">${t.label}${t.note ? ` · ${t.note}` : ''}</span>
+      </button>`;
+    })}</div>
+    ${!p && html`<p class="small muted">Add your age and height in Edit › Goals to see calorie, carb and fat targets made for you.</p>`}
+  </${Card}>`;
+}
+
+function TargetCard({ def, tgt, avg }) {
+  return html`<section class="card" style="gap:6px">
+    <div class="between"><span style="font-weight:600">${tgt.label}</span><span class="rnd" style="font-size:20px;font-weight:700">${tgt.lo ? `${fmtW(tgt.lo)}–${fmtW(tgt.hi)}` : fmtW(tgt.value)}<span class="small muted" style="font-weight:600"> ${def.unit} a day</span></span></div>
+    ${tgt.note && html`<span class="small muted">${tgt.note}</span>`}
+    ${avg != null && html`<span class="small muted">You average ${fmtN(avg, def)} ${def.unit}, ${Math.round((avg / tgt.value) * 100)}% of it.</span>`}
+  </section>`;
+}
+
 function NutrientsPage({ group, from, to, push }) {
   const defs = D.nutrientsIn(group);
-  const scored = defs.filter((d) => d.dv && !d.limit).map((d) => ({ d, s: nutStats(d.key, from, to) })).filter((x) => x.s.cover > 0);
-  const avgPct = scored.length ? Math.round(mean(scored.map((x) => Math.min(100, (x.s.avg / x.d.dv) * 100)))) : null;
-  const low = scored.filter((x) => x.s.avg / x.d.dv < 0.5).map((x) => x.d.label);
+  const scored = defs.map((d) => ({ d, t: D.targetFor(d.key, to), s: nutStats(d.key, from, to) })).filter((x) => x.t && !x.t.limit && x.s.cover > 0);
+  const avgPct = scored.length ? Math.round(mean(scored.map((x) => Math.min(100, (x.s.avg / x.t.value) * 100)))) : null;
+  const low = scored.filter((x) => x.s.avg / x.t.value < 0.5).map((x) => x.d.label);
+  const forYou = D.profile();
   return html`
     <section class="card">
-      <${Headline} label="Average of daily values" value=${avgPct != null ? avgPct : '—'} unit="%" sub=${avgPct == null ? 'No data in this range yet' : low.length ? `Lowest: ${low.slice(0, 3).join(', ')}` : 'Every one is above half its daily value'} />
+      <${Headline} label=${forYou ? 'Average of what you need' : 'Average of daily values'} value=${avgPct != null ? avgPct : '—'} unit="%" sub=${avgPct == null ? 'No data in this range yet' : low.length ? `Lowest: ${low.slice(0, 3).join(', ')}` : 'Every one is above half its daily value'} />
     </section>
     <div class="group">${defs.map((d) => html`<${DvRow} key=${d.key} def=${d} from=${from} to=${to} push=${push} />`)}</div>
-    <p class="group-foot">Bars show your daily average against the FDA Daily Value for adults. ${group === 'mineral' ? 'Sodium is a ceiling, so less is better. ' : ''}A dash means none of your logged foods has that one yet. Quick adds and foods saved with only calories and protein start counting here once their full nutrients are added.</p>`;
+    <p class="group-foot">Bars show your daily average against ${forYou ? `the recommended amount for a ${forYou.age}-year-old ${forYou.sex === 'male' ? 'man' : 'woman'} (National Academies DRI; change it in Edit › Goals)` : 'the FDA Daily Value for adults'}. ${group === 'mineral' ? 'Sodium is a ceiling, so less is better. ' : ''}A dash means none of your logged foods has that one yet. Quick adds and foods saved with only calories and protein start counting here once their full nutrients are added.</p>`;
 }
 
 function NutrientPage({ nkey, from, to, push }) {
@@ -504,26 +620,28 @@ function NutrientPage({ nkey, from, to, push }) {
   const s = nutStats(nkey, from, to);
   const color = nutColor(def);
   const isProtein = nkey === 'protein';
-  const target = isProtein ? D.proteinGoal(to) : def.dv || null;
+  const tgt = D.targetFor(nkey, to);
+  const target = tgt?.value || null;
   const has = s.cover > 0;
   const vals = s.pts.map((p) => p.value);
-  const okDays = target ? s.pts.filter((p) => (def.limit ? p.value <= target : p.value >= (isProtein ? D.proteinGoal(p.date) : target))).length : null;
+  const okDays = target ? s.pts.filter((p) => (tgt.limit ? p.value <= target : p.value >= (isProtein ? D.proteinGoal(p.date) : tgt.lo ?? target))).length : null;
   const kids = nkey === 'carbs' || nkey === 'fat' ? D.nutrientsIn(nkey) : [];
   const sources = has ? D.topSources(nkey, from, to) : [];
   const srcTotal = sources.reduce((a, x) => a + x.value, 0) || 1;
   const days = s.pts.length || 1;
-  const sub = (!has ? 'No data in this range yet' : target ? `${Math.round((s.avg / target) * 100)}% of ${isProtein ? 'your goal' : def.limit ? 'the daily limit' : 'the daily value'} (${fmtW(target)} ${def.unit})` : `${s.pts.length} days logged`) + (has ? rangeSub(s, def) : '');
+  const sub = (!has ? 'No data in this range yet' : target ? `${Math.round((s.avg / target) * 100)}% of ${tgt.label.toLowerCase()} (${fmtW(target)} ${def.unit})` : `${s.pts.length} days logged`) + (has ? rangeSub(s, def) : '');
   return html`
     <section class="card">
       <${Headline} label="Average" value=${has ? fmtN(s.avg, def) : '—'} unit=${`${def.unit} a day`} sub=${sub} />
-      <${DayChart} label=${`${def.label} per day with 7-day trend`} points=${has ? s.pts : []} trend=${s.trend} trendLo=${s.trendLo} trendHi=${s.trendHi} from=${from} to=${to} color=${color} goal=${has ? target : null} goalLabel=${target ? `${isProtein ? 'Goal' : def.limit ? 'Limit' : 'Daily value'} ${fmtW(target)} ${def.unit}` : ''} limit=${Boolean(def.limit)} />
+      <${DayChart} label=${`${def.label} per day with 7-day trend`} points=${has ? s.pts : []} trend=${s.trend} trendLo=${s.trendLo} trendHi=${s.trendHi} from=${from} to=${to} color=${color} goal=${has ? target : null} goalLabel=${target ? `${tgt.label} ${fmtW(target)} ${def.unit}` : ''} limit=${Boolean(tgt?.limit)} />
       ${has && html`<${ChartLegend} color=${color} s=${s} />`}
     </section>
     ${has && html`<div class="grid3">
       <div class="mini" style="background:var(--card);padding:12px"><span class="k">Highest day</span><span class="v num">${fmtN(Math.max(...vals), def)}</span><span class="small faint">${def.unit}</span></div>
       <div class="mini" style="background:var(--card);padding:12px"><span class="k">Lowest day</span><span class="v num">${fmtN(Math.min(...vals), def)}</span><span class="small faint">${def.unit}</span></div>
-      <div class="mini" style="background:var(--card);padding:12px"><span class="k">${okDays == null ? 'Logged' : def.limit ? 'Under limit' : 'On target'}</span><span class="v num">${okDays != null ? `${okDays}/${s.pts.length}` : s.pts.length}</span><span class="small faint">days</span></div>
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">${okDays == null ? 'Logged' : tgt?.limit ? 'Under limit' : 'On target'}</span><span class="v num">${okDays != null ? `${okDays}/${s.pts.length}` : s.pts.length}</span><span class="small faint">days</span></div>
     </div>`}
+    ${tgt && html`<${TargetCard} def=${def} tgt=${tgt} avg=${has ? s.avg : null} />`}
     ${kids.length > 0 && html`<div class="stack" style="gap:6px">
       <span class="tiny-label" style="padding-left:4px">Inside ${def.label.toLowerCase()}</span>
       <div class="group">${kids.map((d) => html`<${DvRow} key=${d.key} def=${d} from=${from} to=${to} push=${push} />`)}</div>
@@ -757,6 +875,8 @@ function titleOf(p) {
     case 'muscles': return 'Muscles';
     case 'cardio': return 'Cardio';
     case 'steps': return 'Steps';
+    case 'drinks': return 'Drinks';
+    case 'misc': return 'Misc habits';
     case 'tally': return store.data(p.id)?.name || 'Tally';
     case 'climbing': return 'Climbing';
     case 'fingers': return 'Finger training';
@@ -767,7 +887,12 @@ function titleOf(p) {
 export function StatsView() {
   const [stack, setStack] = useState([{ page: 'home' }]);
   const [anim, setAnim] = useState('anim-fade');
-  const [range, setRangeState] = useState(localStorage.getItem('lifelog.statsRange') || '3M');
+  // 1 week is the default; the switch to it happens once for anyone who had another range saved
+  if (!localStorage.getItem('lifelog.range34')) {
+    localStorage.setItem('lifelog.statsRange', '1W');
+    localStorage.setItem('lifelog.range34', '1');
+  }
+  const [range, setRangeState] = useState(localStorage.getItem('lifelog.statsRange') || '1W');
   const to = day.today();
   const from = D.rangeStart(range, to);
   const cur = stack[stack.length - 1];
@@ -802,6 +927,8 @@ export function StatsView() {
     case 'muscles': body = html`<${MusclesPage} ...${ctx} />`; break;
     case 'cardio': body = html`<${CardioPage} ...${ctx} />`; break;
     case 'steps': body = html`<${StepsPage} ...${ctx} />`; break;
+    case 'drinks': body = html`<${DrinksPage} ...${ctx} />`; break;
+    case 'misc': body = html`<${MiscPage} ...${ctx} />`; break;
     case 'tally': body = html`<${TallyPage} ...${ctx} id=${cur.id} />`; break;
     case 'climbing': body = html`<${ClimbingPage} ...${ctx} />`; break;
     case 'fingers': body = html`<${FingersPage} ...${ctx} />`; break;

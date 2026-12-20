@@ -772,11 +772,10 @@ function TallyCard({ date, goEdit }) {
       ${goEdit && html`<button class="when" style="border:0;background:none;padding:4px 0 4px 8px;color:var(--link);font-weight:500" onClick=${goEdit}>Edit</button>`}</div>
     ${counters.map((c) => {
       const n = D.tallyOn(c.id, date);
-      const week = D.tallyWeek(c.id, date);
       const col = habitColor(c.data.color);
       return html`<div class="tally-row" style=${`--hcol:${col}`}>
         <span class="hglyph" style="width:38px;height:38px"><${Icon} name=${c.data.icon || 'plus'} size=${19} stroke="#fff" width=${2.1} /></span>
-        <div class="grow"><div style="font-weight:600;font-size:16px">${c.data.name}</div><div class="small muted">${week} this week${c.data.limit ? ` · limit ${c.data.limit} a day` : ''}</div></div>
+        <div class="grow"><div style="font-weight:600;font-size:16px">${c.data.name}</div><div class="small muted">Today${c.data.limit ? ` · limit ${c.data.limit}` : ''}</div></div>
         <button class="hminus" style="width:36px;height:36px;border-radius:18px" disabled=${!n} aria-label=${`One less ${c.data.name}`} onClick=${() => bump(c, -1)}><${Icon} name="minus" size=${16} width=${3} /></button>
         <span class=${'tally-n rnd' + (c.data.limit && n > c.data.limit ? ' over' : '')} aria-live="polite">${n}</span>
         <button class="tally-plus" aria-label=${`Add one ${c.data.name}`} onClick=${() => bump(c, 1)}><${Icon} name="plus" size=${20} width=${3} stroke="#fff" /></button>
@@ -828,7 +827,7 @@ function TrainingCard({ date, goWorkout }) {
   const w = D.workoutProgress(date);
   const ses = store.data(`ses:${date}`);
   const mins = ses?.durationMs ? Math.round(ses.durationMs / 60000) : null;
-  const sub = w.rest ? (plan.run ? w.label : 'Recover well') : w.done ? `Done${mins ? ` · ${mins} min` : ''}` : ses?.startedAt ? `In progress · ${w.label}` : `${D.exercisesForDay(date).length} lifts${plan.climb ? ' · climbing' : ''}${plan.run ? ' · run' : ''}`;
+  const sub = w.rest ? 'Recover well' : w.done ? `Done${mins ? ` · ${mins} min` : ''}` : ses?.startedAt ? `In progress · ${w.label}` : `${D.exercisesForDay(date).length} lifts${plan.climb ? ' · climbing' : ''}`;
   return html`<${HC} icon="workout" color="var(--orange)" title="Training" value=${plan.name} sub=${sub} onClick=${goWorkout}
     chart=${html`<${Ring} value=${w.progress} size=${44} width=${6} color="var(--orange)">${w.done && html`<${Icon} name="check" size=${18} width=${3} stroke="var(--orange)" />`}</${Ring}>`} />`;
 }

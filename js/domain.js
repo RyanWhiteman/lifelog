@@ -229,6 +229,71 @@ export function tallyStart(counterId) {
   return [first, made].filter(Boolean).sort()[0] || null;
 }
 
+// ======================= Routines =======================
+// A routine is a named, saved version of a training plan ("PPL Routine A", "Block Lift Routine A").
+// Sessions, sets and finger hangs are tagged with the active routine's name so a whole training
+// cycle can be analysed later. Settings: activeRoutine (gym), activeFingerRoutine.
+export const activeRoutine = (kind = 'gym') => {
+  const id = store.setting(kind === 'finger' ? 'activeFingerRoutine' : 'activeRoutine', null);
+  const r = id ? store.get(id) : null;
+  return r && !r.deleted ? { id, ...r.data } : null;
+};
+export const routineTag = (kind = 'gym') => {
+  const r = activeRoutine(kind);
+  return r ? { routineId: r.id, routine: r.name } : {};
+};
+
+// ======================= Personal nutrition targets =======================
+// Recommended intakes for men 19–30 from the National Academies DRI tables (RDA, or AI where no
+// RDA exists). Profile (setting `profile`): { sex, age, heightIn, activity }.
+const DRI_MALE_19_30 = {
+  fiber: 38, vitaminA: 900, vitaminC: 90, vitaminD: 15, vitaminE: 15, vitaminK: 120, thiamin: 1.2, riboflavin: 1.3,
+  niacin: 16, vitaminB6: 1.3, folate: 400, vitaminB12: 2.4, calcium: 1000, phosphorus: 700, magnesium: 400, iron: 8,
+  zinc: 11, selenium: 55, potassium: 3400,
+};
+// 2023 DRI energy equations, men 19+ (age y, height cm, weight kg), by activity level.
+const EER_MALE = {
+  inactive: [753.07, 6.5, 14.1], low: [581.47, 8.3, 14.94], active: [1004.82, 6.52, 15.91], very: [-517.88, 15.61, 19.11],
+};
+export const ACTIVITY = { inactive: 'Inactive', low: 'Low active', active: 'Active', very: 'Very active' };
+export const profile = () => store.setting('profile', null);
+export function eer(date = day.today()) {
+  const p = profile();
+  if (!p || p.sex !== 'male' || !p.age || !p.heightIn) return null;
+  const lb = bodyWeightOn(date);
+  if (!lb) return null;
+  const [k, h, w] = EER_MALE[p.activity || 'active'];
+  return Math.round(k - 10.83 * p.age + h * p.heightIn * 2.54 + w * lb * 0.4536);
+}
+// { value, lo?, hi?, label, note } or null. Calories/carbs/fat use your energy need; protein uses
+// your goal; vitamins and minerals use the DRI for your age and sex; anything else the FDA DV.
+export function targetFor(key, date = day.today()) {
+  const p = profile();
+  const def = nutrient(key);
+  const forYou = p && p.sex === 'male' && p.age >= 19 && p.age <= 30;
+  const e = eer(date);
+  if (key === 'calories') return e ? { value: e, label: 'Estimated need', note: `${ACTIVITY[p.activity || 'active']}, ${p.age} y, ${Math.floor(p.heightIn / 12)}′${p.heightIn % 12}″, ${Math.round(bodyWeightOn(date))} lb` } : null;
+  if (key === 'protein') {
+    const lb = bodyWeightOn(date);
+    return { value: proteinGoal(date), label: 'Your goal', note: lb ? `Minimum for health: ${Math.round(lb * 0.4536 * 0.8)} g (0.8 g per kg)` : null };
+  }
+  if (key === 'carbs' && e) return { value: Math.round((e * 0.55) / 4), lo: Math.round((e * 0.45) / 4), hi: Math.round((e * 0.65) / 4), label: 'Recommended', note: '45–65% of calories (at least 130 g)' };
+  if (key === 'fat' && e) return { value: Math.round((e * 0.275) / 9), lo: Math.round((e * 0.2) / 9), hi: Math.round((e * 0.35) / 9), label: 'Recommended', note: '20–35% of calories' };
+  if (key === 'sodium') return { value: 2300, label: 'Upper limit', note: 'Adequate intake 1,500 mg', limit: true };
+  if (forYou && DRI_MALE_19_30[key] != null) return { value: DRI_MALE_19_30[key], label: 'Recommended for you', note: `Men ${p.age >= 19 && p.age <= 30 ? '19–30' : ''}` };
+  if (def?.dv) return { value: def.dv, label: def.limit ? 'Daily limit' : 'Daily value', limit: def.limit };
+  return null;
+}
+
+// ======================= Clear history =======================
+// Deletes every dated entry before `cutoff` (definitions like habits, foods and exercises stay).
+export async function clearBefore(cutoff) {
+  const recs = store.everything().filter((r) => r.date && r.date < cutoff && r.type !== 'setting');
+  for (const r of recs) await store.remove(r.id);
+  await store.setSetting('startDate', cutoff);
+  return recs.length;
+}
+
 // ======================= Steps =======================
 export const stepsOn = (date) => Number(store.data(`steps:${date}`)?.count) || 0;
 export const stepGoal = () => Number(store.setting('stepGoal', 10000)) || 0;
@@ -385,11 +450,18 @@ export function setId(date, exId, idx) {
   return `set:${date}:${exId}:${idx}`;
 }
 
-export function lastSession(exId, beforeDate) {
-  const done = store.all('set').filter((r) => r.data.exerciseId === exId && r.data.done && r.date < beforeDate);
+// With a variant (e.g. Rope vs Straight bar), only sessions done that way count; sets saved before
+// variants existed match any.
+export function lastSession(exId, beforeDate, variant = null) {
+  const done = store.all('set').filter((r) => r.data.exerciseId === exId && r.data.done && r.date < beforeDate && (!variant || !r.data.variant || r.data.variant === variant));
   if (!done.length) return null;
   const last = done.reduce((m, r) => (r.date > m ? r.date : m), '');
   return { date: last, sets: done.filter((r) => r.date === last).sort((a, b) => a.data.idx - b.data.idx).map((r) => r.data) };
+}
+
+export function lastVariant(exId, beforeDate) {
+  const r = store.all('set').filter((s) => s.data.exerciseId === exId && s.data.done && s.data.variant && s.date < beforeDate).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  return r?.data.variant || null;
 }
 
 export function bodyWeightOn(date) {
@@ -506,7 +578,11 @@ export function fingerSuggestion(grip, date) {
   const last = lastFinger(grip, date);
   if (!last) return null;
   const step = 2.5; // about 1 kg
-  return last.feel === 'solid' ? last.weight + step : last.weight;
+  // older sessions marked "felt solid" go up; otherwise go up once every hold of the last session was done
+  if (last.feel === 'solid') return last.weight + step;
+  if (last.feel === 'off') return last.weight;
+  const per = Number(store.setting('fingerSetsPerGrip', 3)) || 3;
+  return last.sets.filter((x) => Number(x.weight) >= last.weight).length >= per * 2 ? last.weight + step : last.weight;
 }
 
 // ======================= Habits =======================
@@ -517,8 +593,32 @@ export function habitsFor(date) {
   const wd = day.weekday(date);
   return store
     .all('habit')
-    .filter((h) => (h.data.days || [0, 1, 2, 3, 4, 5, 6]).includes(wd) && !h.data.archived)
+    .filter((h) => (h.data.days || [0, 1, 2, 3, 4, 5, 6]).includes(wd) && habitActiveOn(h, date))
     .sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
+}
+
+// A habit counts from `startOn` (if set) until the day before `endedOn` (if set), so stopping
+// one habit or starting a new one never changes the completion of other days. Old habits that
+// were simply archived (no endedOn) are hidden everywhere, as before.
+export function habitActiveOn(h, date) {
+  const x = h.data;
+  if (x.startOn && date < x.startOn) return false;
+  if (x.endedOn) return date < x.endedOn;
+  return !x.archived;
+}
+export const isMisc = (h) => h.data.category === 'misc';
+export const miscHabits = () => store.all('habit').filter(isMisc).sort((a, b) => (a.data.startOn || '') < (b.data.startOn || '') ? -1 : 1);
+
+// Misc completion per day: done / active misc habits that day (only days with at least one).
+export function miscDays(from, to, ids = null) {
+  const out = [];
+  for (let d = from; d <= to; d = day.addDays(d, 1)) {
+    const hs = habitsFor(d).filter((h) => isMisc(h) && (!ids || ids.includes(h.id)));
+    if (!hs.length || d > day.today()) continue;
+    const done = hs.filter((h) => habitStatus(h, d).done).length;
+    out.push({ date: d, value: Math.round((done / hs.length) * 100), done, total: hs.length });
+  }
+  return out;
 }
 
 export const habitLogId = (habitId, date) => `hl:${habitId}:${date}`;
@@ -590,7 +690,7 @@ export async function bumpHabit(habit, date, delta) {
 
 // ======================= Series helpers for charts =======================
 export function rangeStart(range, endDate) {
-  const map = { '1M': 30, '3M': 91, '6M': 182, '1Y': 365 };
+  const map = { '1W': 7, '1M': 30, '3M': 91, '6M': 182, '1Y': 365 };
   if (range === 'All') {
     const dates = store.everything().map((r) => r.date).filter(Boolean).sort();
     return dates[0] || day.addDays(endDate, -30);
@@ -833,7 +933,7 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 2;
+export const DAILY_V = 3;
 export function dailySummary(date) {
   const t = dayTotals(date);
   const rg = dayRange(date);
@@ -878,6 +978,12 @@ export function dailySummary(date) {
     fingerHolds: fingerSets(date).filter((s) => s.done).length,
     runMiles: run?.distance ? Number(run.distance) : null,
     runMinutes: run?.durationSec ? r1(run.durationSec / 60) : null,
+    runIncline: run?.incline != null && run?.incline !== '' ? Number(run.incline) : null,
+    stretchMinutes: store.data(`stretch:${date}`)?.durationMs ? r1(store.data(`stretch:${date}`).durationMs / 60000) : null,
+    routine: ses?.routine || (sets[0]?.data.routine ?? null),
+    fingerRoutine: fingerSets(date).find((s) => s.routine)?.routine || null,
+    miscDone: habits.filter((h) => isMisc(h) && habitStatus(h, date).done).length,
+    miscTotal: habits.filter(isMisc).length,
   };
   // one column per counted thing, e.g. tally_cigarettes, tally_drinks
   for (const c of store.all('counter')) {
@@ -951,5 +1057,7 @@ export function dayEvents(date) {
   for (const r of holds) add(r.data.doneAt || r.updatedAt, 'finger', 'Finger hang', `${r.data.grip} · ${r.data.hand === 'L' ? 'left' : 'right'} · ${r.data.weight ?? 0} lb`);
   const run = store.data(`run:${date}`);
   if (run && (run.durationSec || run.distance)) add(Number(store.get(`run:${date}`).data.loggedAtMs) || store.get(`run:${date}`).updatedAt, 'run', 'Run', [run.distance && `${run.distance} mi`, run.durationSec && `${Math.round(run.durationSec / 60)} min`, run.incline != null && `${run.incline}% incline`].filter(Boolean).join(' · '));
+  const str = store.get(`stretch:${date}`);
+  if (str && !str.deleted && (str.data.durationMs || str.data.notes)) add(whenOf(str), 'stretch', 'Stretch', [str.data.durationMs && `${Math.round(str.data.durationMs / 60000)} min`, str.data.notes].filter(Boolean).join(' · '));
   return ev.sort((a, b) => a.ms - b.ms);
 }

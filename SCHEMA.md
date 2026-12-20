@@ -60,12 +60,22 @@ Added in 3.0: `monoFat`, `polyFat` (g), `zinc`, `phosphorus`, `vitaminE`, `thiam
 - **weight** (dated), id `w:<date>`: `lb`.
 - **steps** (dated, added 3.1), id `steps:<date>`: `count`, `source` (`manual`, or the integration that filled it). Goal: setting `stepGoal` (default 10000).
 
+### Routines (added 3.4)
+- **routine** (definition): a named, saved training plan. `name` (e.g. `PPL Routine A`, `Block Lift Routine A`), `kind` (`gym` | `finger`), `startedOn`, gym: `schedule` (snapshot of the weekly plan) + `scheduleText` (readable), finger: `grips`, `setsPerGrip`, `protocol`; `notes`. Active ones: settings `activeRoutine`, `activeFingerRoutine`. Sessions, sets and finger hangs carry `routineId` + `routine` (name) from 3.4 on.
+
+### Extras (added 3.4)
+- **stretch** (dated), id `stretch:<date>`: `startedAt`/`stoppedAt`/`accMs` (timer), `durationMs`, `notes`.
+- **run** is no longer part of any day's plan (`run: false` everywhere); a run is added from the Workout tab with `durationSec`, `distance` (mi), `incline` (%), typed in.
+- **set** may have `variant` (e.g. `Rope` / `Straight bar`) when its exercise has `variants`; last session and targets follow the variant.
+- Habits: `category` (`misc` groups them in Stats), `startOn` (first day it counts), `endedOn` (first day it no longer counts; set by "Stop this habit"; history kept).
+- Settings: `profile` (`sex`, `age`, `heightIn`, `activity`) for personal nutrition targets (`targetFor()`), `stepGoal`.
+
 ### Tallies (added 3.2)
-- **counter** (definition): something counted on the Today tab (Cigarettes, Drinks, …). `name`, `icon`, `color`, `limit` (optional daily limit), `order`, `archived` (hidden from Today, history kept).
+- **counter** (definition): something counted on the Today tab (Beers, Liquor, …). `name`, `icon`, `color`, `limit` (optional daily limit), `order`, `archived` (hidden from Today, history kept), `group` (`drinks` = part of the combined drinks stats).
 - **tally** (dated), id `tally:<counterId>:<date>`: `counterId`, `count`. Days with no row before the first count are "not counting yet", not zero (`tallyStart()`).
 
 ### Daily summary (added 3.1)
-- **daily** (dated), id `daily:<date>`: one flat row per day, made by the app from everything else (`dailySummary()` in `js/domain.js`); the easiest tab to analyse. Fields: `v` (summary version), `weekday`, `calories`, `caloriesLow`, `caloriesHigh` (only when that day had estimates), `protein`, `proteinLow`, `proteinHigh`, `proteinGoal`, `carbs`, `fat`, `fiber` (only from foods with those nutrients), `foodEntries`, `quickAdds`, `weightLb`, `steps`, `habitsDone`, `habitsTotal`, `habitsMissed` (names), `plan`, `workoutMinutes`, `setsDone`, `volumeLb` (weight × reps), `exercises` (names), `climbs`, `climbSends`, `climbPeakV`, `climbMinutes`, `fingerHolds`, `runMiles`, `runMinutes`, and (3.2) one `tally_<name>` column per counter (e.g. `tally_cigarettes`, `tally_drinks`). Empty means nothing logged. Rebuilt whenever that day changes; read it, never write it.
+- **daily** (dated), id `daily:<date>`: one flat row per day, made by the app from everything else (`dailySummary()` in `js/domain.js`); the easiest tab to analyse. Fields: `v` (summary version), `weekday`, `calories`, `caloriesLow`, `caloriesHigh` (only when that day had estimates), `protein`, `proteinLow`, `proteinHigh`, `proteinGoal`, `carbs`, `fat`, `fiber` (only from foods with those nutrients), `foodEntries`, `quickAdds`, `weightLb`, `steps`, `habitsDone`, `habitsTotal`, `habitsMissed` (names), `plan`, `workoutMinutes`, `setsDone`, `volumeLb` (weight × reps), `exercises` (names), `climbs`, `climbSends`, `climbPeakV`, `climbMinutes`, `fingerHolds`, `runMiles`, `runMinutes`, and (3.2) one `tally_<name>` column per counter (e.g. `tally_beers`, `tally_liquor`); (3.4) `runIncline`, `stretchMinutes`, `routine`, `fingerRoutine`, `miscDone`, `miscTotal`. Empty means nothing logged. Rebuilt whenever that day changes; read it, never write it.
 
 ### Habits
 - **habit** (definition): `name`, `icon`, `color`, `kind` (`single` | `count` | `auto`), `target` (times per day for `count`), `auto` (`protein` | `workout` for `kind: auto`), `autoFinger` (true = finger training on climbing days ticks one), `days` (weekdays it appears, 0 = Sunday), `order`, `archived`.

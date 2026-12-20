@@ -15,7 +15,7 @@ const HABITS = [
   { name: 'Workout', kind: 'auto', auto: 'workout', manualFrom: '2000-01-01', icon: 'workout', color: '#C2410C' },
   { name: 'Water (1 gallon+)', kind: 'count', target: 3, icon: 'water', color: '#1565C0' },
   { name: 'Teeth', kind: 'count', target: 2, icon: 'teeth', color: '#7B1FA2' },
-  { name: 'Finger training', kind: 'count', target: 2, icon: 'finger', color: '#AD1457' },
+  { name: 'Finger training', kind: 'count', target: 2, icon: 'finger', color: '#AD1457', category: 'misc' },
   { name: 'Clean room', kind: 'single', icon: 'home', color: '#2E7D32' },
 ];
 
@@ -84,10 +84,10 @@ export async function seedExample() {
     }
   }
 
-  const push = { name: 'Push Day', exercises: ids.push, run: true, climb: false, finger: false };
+  const push = { name: 'Push Day', exercises: ids.push, run: false, climb: false, finger: false };
   const pull = { name: 'Pull Day', exercises: ids.pull, run: false, climb: true, finger: true };
   const legs = { name: 'Leg Day', exercises: ids.legs, run: false, climb: false, finger: false };
-  const rest = { name: 'Rest Day', exercises: [], run: true, climb: false, finger: false };
+  const rest = { name: 'Rest Day', exercises: [], run: false, climb: false, finger: false };
   await store.setSetting('schedule', {
     0: push, 1: legs, 2: pull, 3: push, 4: legs, 5: rest, 6: pull,
   });
@@ -97,7 +97,27 @@ export async function seedExample() {
   await store.setSetting('runsPerWeek', [2, 3]);
   if (!store.setting('startDate', null)) await store.setSetting('startDate', day.today());
   await store.setSetting('seeded', true);
+  await migrate();
   return true;
+}
+
+const BEERS = { name: 'Beers', icon: 'beer', iconAuto: false, color: '#FF9F0A', limit: null, order: 0, group: 'drinks' };
+const LIQUOR = { name: 'Liquor', icon: 'drink', iconAuto: false, color: '#BF5AF2', limit: null, order: 1, group: 'drinks' };
+async function addDrinkCounters() {
+  if (!store.get('counter_beers')) await store.put('counter', BEERS, { id: 'counter_beers' });
+  if (!store.get('counter_liquor')) await store.put('counter', LIQUOR, { id: 'counter_liquor' });
+}
+const ALL = [0, 1, 2, 3, 4, 5, 6];
+// True on the owner's account: his routine's exercises are there.
+const hasOwnerRoutine = () => Boolean(store.get('ex_weighted-pull-ups') && !store.get('ex_weighted-pull-ups').deleted);
+
+function scheduleText(sched) {
+  return [0, 1, 2, 3, 4, 5, 6].map((wd) => {
+    const p = sched[wd] || {};
+    const names = (p.exercises || []).map((id) => store.data(id)?.name).filter(Boolean);
+    const extra = [p.climb && 'climbing', p.finger && 'finger training'].filter(Boolean);
+    return `${day.DAY_SHORT[wd]}: ${p.name || 'Rest Day'}${names.length || extra.length ? ` (${[...extra, ...names].join(', ')})` : ''}`;
+  }).join(' | ');
 }
 
 // One-off fixes to records that already hold data. Safe to run on every start.
@@ -118,10 +138,57 @@ export async function migrate() {
   // 3.2.0: things to tally on the home screen. Added once; deleting them later is respected.
   if (!store.setting('countersSeeded', false)) {
     if (!store.all('counter').length) {
-      await store.put('counter', { name: 'Cigarettes', icon: 'cigarette', iconAuto: false, color: '#8E8E93', limit: null, order: 0 }, { id: 'counter_cigarettes' });
-      await store.put('counter', { name: 'Drinks', icon: 'drink', iconAuto: false, color: '#BF5AF2', limit: null, order: 1 }, { id: 'counter_drinks' });
+      await addDrinkCounters();
     }
     await store.setSetting('countersSeeded', true);
+  }
+  // 3.4.0: tallies are Beers and Liquor (counted per day); Cigarettes and the combined Drinks go.
+  if (!store.setting('tallies34', false)) {
+    for (const id of ['counter_cigarettes', 'counter_drinks']) {
+      if (!store.get(id)) continue;
+      for (const t of store.all('tally').filter((t) => t.data.counterId === id)) await store.remove(t.id);
+      await store.remove(id);
+    }
+    if (store.setting('countersSeeded', false)) await addDrinkCounters();
+    await store.setSetting('tallies34', true);
+  }
+  // 3.4.0: runs are no longer part of any day's plan; add one from the Workout tab when you run.
+  const sched = store.setting('schedule', null);
+  if (sched && Object.values(sched).some((p) => p?.run)) {
+    await store.setSetting('schedule', Object.fromEntries(Object.entries(sched).map(([k, p]) => [k, { ...p, run: false }])));
+  }
+  if (hasOwnerRoutine()) {
+    // the current plans, saved and named so whole training cycles can be analysed
+    const s2 = store.setting('schedule', {});
+    if (!store.get('routine_ppl-a')) {
+      const first = store.all('session').map((r) => r.date).sort()[0] || day.today();
+      await store.put('routine', { name: 'PPL Routine A', kind: 'gym', startedOn: first, schedule: s2, scheduleText: scheduleText(s2), notes: 'Push / pull / legs, 6 days a week, Friday rest. Climbing and finger training on pull days.' }, { id: 'routine_ppl-a' });
+      await store.setSetting('activeRoutine', 'routine_ppl-a');
+    }
+    if (!store.get('routine_block-a')) {
+      const grips = store.setting('grips', ['Half crimp', 'Open hand']);
+      const per = store.setting('fingerSetsPerGrip', 3);
+      const first = store.all('fingerset').map((r) => r.date).sort()[0] || day.today();
+      await store.put('routine', { name: 'Block Lift Routine A', kind: 'finger', startedOn: first, grips, setsPerGrip: per, protocol: `Block lift, 20 mm edge, one hand at a time, ${per} sets per hand for each grip (${grips.join(', ')}), 10 s hangs, after climbing on pull days` }, { id: 'routine_block-a' });
+      await store.setSetting('activeFingerRoutine', 'routine_block-a');
+    }
+    // rope or straight bar on pushdowns
+    const tp = store.get('ex_tricep-pushdowns');
+    if (tp && !tp.deleted && !tp.data.variants) await store.put('exercise', { variants: ['Rope', 'Straight bar'] }, { id: tp.id });
+    // personal targets: 20-year-old man, 5'10"
+    if (!store.setting('profile', null)) await store.setSetting('profile', { sex: 'male', age: 20, heightIn: 70, activity: 'active' });
+    // misc habits: the finger one (and anything named misc) plus two new one-tap ones from today
+    if (!store.setting('misc34', false)) {
+      for (const h of store.all('habit')) {
+        if ((h.id === 'habit_finger-training' || /misc/i.test(h.data.name || '')) && h.data.category !== 'misc') await store.put('habit', { category: 'misc' }, { id: h.id });
+      }
+      let order = Math.max(0, ...store.all('habit').map((h) => Number(h.data.order) || 0)) + 1;
+      const today = day.today();
+      for (const [id, name, icon, color] of [['habit_misc-no-nicotine', 'Misc (no nicotine)', 'heart', '#FF375F'], ['habit_misc-no-weed-before-9', 'Misc (no weed before 9:00)', 'leaf', '#30C759']]) {
+        if (!store.get(id)) await store.put('habit', { name, kind: 'single', target: 1, icon, iconAuto: false, color, days: ALL, order: order++, category: 'misc', startOn: today, manualFrom: today }, { id });
+      }
+      await store.setSetting('misc34', true);
+    }
   }
   // 3.1.0: one summary row per day for the sheet's `daily` tab (rebuilt when DAILY_V changes).
   if (store.setting('dailyV', 0) !== D.DAILY_V) {
