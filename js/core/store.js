@@ -104,15 +104,34 @@ export function everything(includeDeleted = false) {
 }
 
 // ---------- writes ----------
+const UNSTAMPED = new Set(['daily', 'setting', 'photo']);
+const pad2 = (n) => String(n).padStart(2, '0');
+function stampOf(ms) {
+  if (!ms) return null;
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 export async function put(type, fields, { id, date = null, merge = true } = {}) {
   const now = Date.now();
   const key = id || uid(type.slice(0, 3));
   const prev = mem.get(key);
+  const data = merge && prev && !prev.deleted ? { ...prev.data, ...fields } : { ...fields };
+  // Every entry carries when it was logged and last changed, as plain local time (readable in the
+  // sheet). Generated summaries and settings don't need it.
+  if (!UNSTAMPED.has(type)) {
+    const alive = prev && !prev.deleted;
+    // an explicit loggedAtMs (e.g. you changed the time in the log book) wins
+    const ms = fields.loggedAtMs || (alive && (prev.data.loggedAtMs || prev.createdAt)) || now;
+    data.loggedAtMs = ms;
+    data.loggedAt = stampOf(ms);
+    data.editedAt = stampOf(now);
+  }
   const rec = {
     id: key,
     type,
     date: date ?? prev?.date ?? null,
-    data: merge && prev && !prev.deleted ? { ...prev.data, ...fields } : { ...fields },
+    data,
     createdAt: prev?.createdAt || now,
     updatedAt: now,
     deleted: 0,

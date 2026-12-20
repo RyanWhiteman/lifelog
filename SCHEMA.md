@@ -33,6 +33,7 @@ In each account's spreadsheet there is one tab per type, with columns `id | date
 Use `"since": 0` to read everything back (or the last `serverTime` to read only changes). The phone picks changes up on its next sync.
 
 ## Conventions every record follows (and every future integration should too)
+- Timestamps (3.3): every record except `daily`, `setting` and `photo` has `loggedAt` (local wall-clock time it was logged, `YYYY-MM-DD HH:MM`), `loggedAtMs` (the same in ms; for food it's when it was eaten, editable in the log book) and `editedAt` (last change). They're set by `store.put()`, so every write gets them. Counted things also keep each tap: `times` (ms) and `timesLocal` (`08:14, 09:30`) on `tally` and `habitlog`; done sets and finger hangs have `doneAt` (ms). Records from before 3.3 have no stamps; use the record's `createdAt` / `updatedAt` (in `_json`).
 - Ids are predictable for one-per-day things (`w:<date>`, `steps:<date>`, `ses:<date>`, `daily:<date>`), so a re-import overwrites instead of duplicating. Everything else gets a random id.
 - `date` is the LifeLog day (`YYYY-MM-DD`, the day starts at 3 am local). Definitions (food, habit, exercise, meal) have no date.
 - `source` (added 3.1) says where a value came from: `manual`, `quick add`, `saved food`, `one-off`, `meal`, or an integration name such as `apple-health` / `google-calendar`. Integrations also set `externalId` (the id in the other system) and `importedAt` (ms). Records without `source` are manual.

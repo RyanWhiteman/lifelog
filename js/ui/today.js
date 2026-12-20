@@ -536,9 +536,37 @@ export function AddFoodSheet({ date, start, onClose }) {
 }
 
 // ======================= Food log sheet (fix mistakes) =======================
-function LogSheet({ date, onClose }) {
-  const logs = store.onDate('foodlog', date).sort((a, b) => a.createdAt - b.createdAt);
+const KIND_STYLE = {
+  food: ['food', '#30D158'], weight: ['scale', '#5E5CE6'], steps: ['run', '#FF453A'], workout: ['workout', '#FF9F0A'],
+  set: ['workout', '#FF9F0A'], climb: ['climb', '#BF5AF2'], finger: ['finger', '#E0A100'], run: ['run', '#0A84FF'],
+};
+
+// Change when something was eaten (e.g. logged later). Keeps the date; sets the clock time.
+function TimeEdit({ rec, onDone }) {
+  const t = new Date(D.whenOf(rec));
+  const pad = (n) => String(n).padStart(2, '0');
+  return html`<input type="time" class="num-input" style="width:104px;font-size:15px" autofocus defaultValue=${`${pad(t.getHours())}:${pad(t.getMinutes())}`} aria-label="Time eaten" onChange=${async (e) => {
+    const [h, m] = e.target.value.split(':').map(Number);
+    if (Number.isFinite(h) && Number.isFinite(m)) {
+      const nt = new Date(t);
+      nt.setHours(h, m, 0, 0);
+      // after midnight but before 3 am belongs to the same LifeLog day, so it's the next calendar day
+      if (h < day.RESET_HOUR && t.getHours() >= day.RESET_HOUR) nt.setDate(nt.getDate() + 1);
+      if (h >= day.RESET_HOUR && t.getHours() < day.RESET_HOUR) nt.setDate(nt.getDate() - 1);
+      haptic('success');
+      await store.put('foodlog', { loggedAtMs: nt.getTime() }, { id: rec.id });
+    }
+    onDone();
+  }} onBlur=${onDone} />`;
+}
+
+// Log book: everything logged on the day with its time (All), and the food entries to fix (Food).
+function LogSheet({ date, onClose, start = 'food' }) {
+  const [view, setView] = useState(start);
+  const logs = store.onDate('foodlog', date).sort((a, b) => D.whenOf(a) - D.whenOf(b));
   const [edit, setEdit] = useState(null);
+  const [editTime, setEditTime] = useState(null);
+  const events = view === 'all' ? D.dayEvents(date) : [];
   const bySrv = (l) => Boolean(l.gramsUnknown || (l.unit === 'serving' && l.servings) || (l.mealId && l.servings));
   const amountOf = (l) => {
     if (l.quick || (!l.grams && !l.gramsUnknown)) return '';
@@ -549,13 +577,28 @@ function LogSheet({ date, onClose }) {
     }
     return `${fmtW(l.grams)} g · `;
   };
-  return html`<${Sheet} title=${`Food log · ${day.pretty(date)}`} onClose=${onClose}>
-    ${!logs.length && html`<p class="muted">Nothing logged on this day.</p>`}
-    <div>${logs.map((r) => {
+  return html`<${Sheet} title=${`Log book · ${day.pretty(date)}`} onClose=${onClose} tall=${true}>
+    <${Segmented} label="Log book view" value=${view} onChange=${setView} options=${[{ value: 'all', label: 'Everything' }, { value: 'food', label: `Food · ${logs.length}` }]} />
+    ${view === 'all' && html`<div class="timeline">
+      ${!events.length && html`<p class="muted">Nothing logged on this day yet.</p>`}
+      ${events.map((e) => {
+        const [icon, col] = e.kind === 'tally' || e.kind === 'habit' ? [e.icon || 'check', habitColor(e.color)] : KIND_STYLE[e.kind] || ['check', '#8E8E93'];
+        return html`<div class="tl-row">
+          <span class="tl-time num">${day.timeOf(e.ms)}</span>
+          <span class="tl-dot" style=${`background:${col}`}><${Icon} name=${icon} size=${14} stroke="#fff" width=${2.3} /></span>
+          <span class="grow" style="min-width:0"><span style="display:block;font-weight:600">${e.title}</span>${e.detail && html`<span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${e.detail}</span>`}</span>
+        </div>`;
+      })}
+    </div>`}
+    ${view === 'food' && !logs.length && html`<p class="muted">No food logged on this day.</p>`}
+    ${view === 'food' && html`<div>${logs.map((r) => {
       const l = r.data;
       const editable = l.gramsUnknown || l.grams > 0;
       const srv = bySrv(l) && !l.mealId;
       return html`<div class="list-row">
+        ${editTime === r.id
+          ? html`<${TimeEdit} rec=${r} onDone=${() => setEditTime(null)} />`
+          : html`<button class="tl-time num" style="border:0;background:none;padding:0;color:var(--link)" aria-label=${`Change time of ${l.name}, ${day.timeOf(D.whenOf(r))}`} onClick=${() => { haptic('light'); setEditTime(r.id); }}>${day.timeOf(D.whenOf(r))}</button>`}
         <div class="grow" style="min-width:0"><div style="font-weight:600">${l.name}${l.mealId ? html`<span class="small muted" style="font-weight:500"> · meal${l.servings && l.servings !== 1 ? ` ×${fmtW(l.servings)}` : ''}</span>` : ''}</div><div class="small muted">${amountOf(l)}${l.nMin?.calories != null ? rangeText(l.nMin.calories, l.nMax.calories) : num(l.n?.calories)} kcal · ${l.nMin?.protein != null ? rangeText(l.nMin.protein, l.nMax.protein, 1) : num(l.n?.protein, 1)} g protein${l.estimate ? html` <span class="badge-soft">estimate</span>` : ''}</div>${(l.brand || l.notes) && html`<div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${[l.brand, l.notes].filter(Boolean).join(' · ')}</div>`}${l.ingredients && html`<div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.ingredients}</div>`}</div>
         ${edit === r.id
           ? html`<input class="num-input" style="width:80px" inputmode="decimal" autofocus defaultValue=${srv ? l.servings || 1 : l.grams} aria-label=${srv ? 'Servings' : 'Grams'} onChange=${async (e) => {
@@ -575,7 +618,8 @@ function LogSheet({ date, onClose }) {
           : editable && html`<button class="icon-btn sm" aria-label=${'Change amount of ' + l.name} onClick=${() => { haptic('light'); setEdit(r.id); }}><${Icon} name="pen" size=${15} /></button>`}
         <button class="icon-btn sm" aria-label=${'Delete ' + l.name} onClick=${() => { haptic('warn'); store.remove(r.id); }}><${Icon} name="trash" size=${15} stroke="var(--red)" /></button>
       </div>`;
-    })}</div>
+    })}</div>`}
+    ${view === 'food' && logs.length > 0 && html`<p class="small faint">Tap a time to change when you ate it.</p>`}
   </${Sheet}>`;
 }
 
@@ -720,7 +764,8 @@ function TallyCard({ date, goEdit }) {
     const next = Math.max(0, cur + d);
     if (next === cur) return;
     haptic(d > 0 ? 'medium' : 'select');
-    await store.put('tally', { counterId: c.id, count: next }, { id: D.tallyId(c.id, date), date });
+    const id = D.tallyId(c.id, date);
+    await store.put('tally', { counterId: c.id, count: next, ...D.tapTimes(store.data(id), next) }, { id, date });
   }
   return html`<section class="hc" style="gap:4px">
     <div class="hc-head" style="--hc:var(--muted)"><${Icon} name="plus" size=${16} width=${2.4} /><span>Tallies</span>
@@ -836,6 +881,8 @@ function HabitRow({ habit, date, onMenu }) {
 // ======================= Today view =======================
 export function TodayView({ date, setDate, syncState, goEditHabit, goWorkout, goAccount, goTallies, username }) {
   const habits = D.habitsFor(date);
+  const [book, setBook] = useState(false);
+  const nEvents = D.dayEvents(date).length;
   const done = habits.filter((h) => D.habitStatus(h, date).done).length;
   const [menu, setMenu] = useState(null);
   const status = syncState?.status || 'idle';
@@ -867,6 +914,12 @@ export function TodayView({ date, setDate, syncState, goEditHabit, goWorkout, go
     <${StepsCard} date=${date} />
     <${WeightCard} date=${date} />
     <${TrainingCard} date=${date} goWorkout=${goWorkout} />
+    <button class="nav-row" onClick=${() => { haptic('light'); setBook(true); }}>
+      <span class="ico-tile lg" style="background:var(--card2)"><${Icon} name="book" size=${20} stroke="var(--text)" /></span>
+      <span class="grow"><span class="t" style="display:block">Log book</span><span class="small muted">${nEvents ? `${nEvents} entr${nEvents === 1 ? 'y' : 'ies'} with times` : 'Everything you log, with its time'}</span></span>
+      <span class="chev"><${Icon} name="right" size=${15} /></span>
+    </button>
+    ${book && html`<${LogSheet} date=${date} start="all" onClose=${() => setBook(false)} />`}
     ${menu && html`<${ContextMenu} ...${menu} onClose=${() => setMenu(null)} />`}
   </${Page}>`;
 }

@@ -8,6 +8,17 @@ export function fmt(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Wall-clock timestamps for the log book and the sheet: "2026-12-20 08:14" and "8:14 AM".
+export function stamp(ms = Date.now()) {
+  const d = new Date(ms);
+  return `${fmt(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+export function timeOf(ms) {
+  const d = new Date(ms);
+  const h = d.getHours();
+  return `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
 export function parse(dateStr) {
   const [y, m, d] = dateStr.split('-').map(Number);
   return new Date(y, m - 1, d, 12, 0, 0); // noon avoids DST edge cases

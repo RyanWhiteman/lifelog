@@ -465,3 +465,10 @@ svg text { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif
 .tally-plus { width: 44px; height: 44px; border-radius: 22px; border: 0; background: var(--hcol); display: inline-flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
 .tally-plus:active:not(:disabled) { transform: scale(0.9); }
 .hminus:disabled { opacity: 0.35; }
+
+/* ---------- log book ---------- */
+.timeline { display: flex; flex-direction: column; }
+.tl-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; position: relative; }
+.tl-row + .tl-row { border-top: 0.5px solid var(--sep); }
+.tl-time { width: 66px; flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-align: left; }
+.tl-dot { width: 26px; height: 26px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }

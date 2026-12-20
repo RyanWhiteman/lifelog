@@ -23,6 +23,7 @@ joins. Go to the detailed tabs only for what it doesn't hold:
 | Cigarettes, drinks, other counts | `tally` + `counter` | also as `tally_<name>` columns in `daily`; days before the first count are blank, not zero |
 
 ## Rules that keep analysis honest
+- **Times:** every entry has `loggedAt` (local time). For meals that's when it was eaten (editable); taps on tallies and habits keep each time in `timesLocal`; sets have `doneAt`. `dayEvents(date)` in `js/domain.js` builds the day's timeline the same way the log book shows it.
 - **Day boundary is 3 am local.** A 1 am snack belongs to the day before.
 - **Estimates:** `calories`/`protein` are midpoints when the user gave a range. Use `caloriesLow`/`caloriesHigh`
   (daily) or `nMin`/`nMax` (foodlog) to show uncertainty; don't present midpoints as exact.

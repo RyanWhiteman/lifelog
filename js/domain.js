@@ -194,6 +194,17 @@ export function nutrientDays(key, from, to) {
   return out;
 }
 
+// Each tap on a counter keeps its time: `times` (ms) and `timesLocal` ("08:14, 09:30") for the sheet.
+// Adding one appends the time; taking one away removes the latest.
+export function tapTimes(prev, next) {
+  let times = [...(prev?.times || [])];
+  const before = Number(prev?.count) || 0;
+  if (next > before) for (let i = before; i < next; i++) times.push(Date.now());
+  else times = times.slice(0, Math.max(0, times.length - (before - next)));
+  const pad = (n) => String(n).padStart(2, '0');
+  return { times, timesLocal: times.map((t) => { const x = new Date(t); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; }).join(', ') };
+}
+
 // ======================= Tallies (cigarettes, drinks, anything you count) =======================
 // `counter` = what you count (name, icon, color, optional daily limit, order, archived);
 // `tally` (id `tally:<counterId>:<date>`) = how many that day.
@@ -573,7 +584,8 @@ export async function bumpHabit(habit, date, delta) {
   const st = habitStatus(habit, date);
   const maxManual = st.target - st.auto;
   const next = Math.max(0, Math.min(maxManual, (st.manual || 0) + delta));
-  await store.put('habitlog', { habitId: habit.id, count: next }, { id: habitLogId(habit.id, date), date });
+  const id = habitLogId(habit.id, date);
+  await store.put('habitlog', { habitId: habit.id, count: next, ...tapTimes(store.data(id), next) }, { id, date });
 }
 
 // ======================= Series helpers for charts =======================
@@ -893,4 +905,51 @@ export async function refreshDaily(dates) {
     }
   }
   return n;
+}
+
+// ======================= Log book: everything logged on a day, in time order =======================
+// One entry per thing you did, with its time (ms). Older entries without stamps fall back to when
+// the record was created. Used by the log book on Today; handy for analysis too.
+export const whenOf = (r) => Number(r.data?.loggedAtMs) || r.createdAt || 0;
+export function dayEvents(date) {
+  const ev = [];
+  const add = (ms, kind, title, detail, extra = {}) => ms && ev.push({ ms: Number(ms), kind, title, detail, ...extra });
+  for (const r of store.onDate('foodlog', date)) {
+    const l = r.data;
+    const kcal = l.nMin?.calories != null ? `${Math.round(l.nMin.calories)}–${Math.round(l.nMax.calories)}` : Math.round(Number(l.n?.calories) || 0);
+    const pro = l.nMin?.protein != null ? `${round(l.nMin.protein, 1)}–${round(l.nMax.protein, 1)}` : round(Number(l.n?.protein) || 0, 1);
+    add(whenOf(r), 'food', l.name || 'Food', `${kcal} kcal · ${pro} g protein${l.brand ? ` · ${l.brand}` : ''}`, { id: r.id });
+  }
+  for (const r of store.onDate('tally', date)) {
+    const c = store.data(r.data.counterId);
+    const times = r.data.times?.length ? r.data.times : Number(r.data.count) ? [whenOf(r)] : [];
+    times.forEach((t, i) => add(t, 'tally', c?.name || 'Tally', r.data.times?.length ? `${i + 1} of ${r.data.count} today` : `${r.data.count} today`, { counterId: r.data.counterId, color: c?.color, icon: c?.icon }));
+  }
+  for (const r of store.onDate('habitlog', date)) {
+    const h = store.data(r.data.habitId);
+    if (!h || !Number(r.data.count)) continue;
+    const times = r.data.times?.length ? r.data.times : [whenOf(r)];
+    const target = Math.max(1, Number(h.target) || 1);
+    times.forEach((t, i) => add(t, 'habit', h.name, target > 1 ? `Ticked ${i + 1} of ${target}` : 'Ticked', { color: h.color, icon: h.icon }));
+  }
+  const w = store.get(`w:${date}`);
+  if (w && !w.deleted) add(whenOf(w), 'weight', 'Weight', `${w.data.lb} lb`);
+  const st = store.get(`steps:${date}`);
+  if (st && !st.deleted) add(whenOf(st), 'steps', 'Steps', `${Number(st.data.count).toLocaleString('en-US')} steps`);
+  const ses = store.data(`ses:${date}`);
+  if (ses?.startedAt) add(ses.startedAt, 'workout', 'Workout started', ses.plan || scheduleFor(date).name);
+  if (ses?.finishedAt) add(ses.finishedAt, 'workout', 'Workout finished', ses.durationMs ? `${Math.round(ses.durationMs / 60000)} min` : '');
+  for (const r of store.onDate('set', date)) {
+    if (!r.data.done) continue;
+    const ex = store.data(r.data.exerciseId);
+    const wt = Number(r.data.weight) || 0;
+    const pre = ex?.kind === 'weighted_bw' || ex?.kind === 'bodyweight' ? '+' : '';
+    add(r.data.doneAt || r.updatedAt, 'set', ex?.name || 'Set', `Set ${Number(r.data.idx) + 1} · ${ex?.kind === 'bodyweight' && !wt ? '' : `${pre}${wt} lb × `}${r.data.reps} reps`);
+  }
+  for (const r of store.onDate('climb', date)) add(whenOf(r), 'climb', `V${r.data.grade ?? '?'} ${r.data.sent ? 'sent' : 'attempt'}`, [store.data(r.data.locationId)?.name, r.data.note].filter(Boolean).join(' · '));
+  const holds = store.onDate('fingerset', date).filter((r) => r.data.done);
+  for (const r of holds) add(r.data.doneAt || r.updatedAt, 'finger', 'Finger hang', `${r.data.grip} · ${r.data.hand === 'L' ? 'left' : 'right'} · ${r.data.weight ?? 0} lb`);
+  const run = store.data(`run:${date}`);
+  if (run && (run.durationSec || run.distance)) add(Number(store.get(`run:${date}`).data.loggedAtMs) || store.get(`run:${date}`).updatedAt, 'run', 'Run', [run.distance && `${run.distance} mi`, run.durationSec && `${Math.round(run.durationSec / 60)} min`, run.incline != null && `${run.incline}% incline`].filter(Boolean).join(' · '));
+  return ev.sort((a, b) => a.ms - b.ms);
 }

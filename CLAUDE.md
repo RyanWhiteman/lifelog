@@ -47,4 +47,5 @@ Deploy › Manage deployments › pencil › Version: New version › Deploy. Th
 - `daily:<date>` records are a generated one-row-per-day summary for analysis (`dailySummary()`); add new fields there when a new kind of data arrives and bump `DAILY_V`. Read `DATA.md` before analysing data or adding an integration; keep it current.
 - Every record that an integration writes gets `source`, `externalId`, `importedAt` (see DATA.md).
 - Tallies (`counter` + `tally`) are generic counters on Today (default Cigarettes and Drinks). New things to count need no code, just a counter.
+- Everything is timestamped by `store.put()` (`loggedAt`, `loggedAtMs`, `editedAt`); never bypass it. New counted things keep per-tap `times` (`D.tapTimes`); new kinds of entries should be added to `dayEvents()` so they appear in the log book (Today › Log book).
 - Foods log by servings or grams (`logBy`, remembered per food); show amounts in the unit they were logged in.

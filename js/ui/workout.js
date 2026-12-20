@@ -82,7 +82,12 @@ function SetRow({ ex, exId, date, idx, set, prev, rec }) {
   const phW = rec ? fmtW(rec.weight) : prev ? fmtW(prev.weight) : isBw ? '0' : '';
   const phR = rec ? String(rec.reps) : prev ? String(prev.reps) : '';
   const id = D.setId(date, exId, idx);
-  const save = (fields) => store.put('set', { exerciseId: exId, idx, ...fields }, { id, date });
+  // doneAt: when the set was ticked (kept until it's unticked)
+  const save = (fields) => {
+    const cur = store.data(id);
+    const stamp = fields.done && !cur?.doneAt ? { doneAt: Date.now() } : fields.done === false ? { doneAt: null } : {};
+    return store.put('set', { exerciseId: exId, idx, ...fields, ...stamp }, { id, date });
+  };
 
   function onReps(e) {
     const reps = e.target.value;
@@ -421,7 +426,10 @@ function FingerCard({ date, open, onToggle }) {
   const feelers = ff[`feelers_${g}`] || {};
 
   async function saveCell(hand, idx, fields, startTimer) {
-    await store.put('fingerset', { grip, hand, idx, seconds: 10, ...fields }, { id: D.fingerSetId(date, grip, hand, idx), date });
+    const fid = D.fingerSetId(date, grip, hand, idx);
+    const cur = store.data(fid);
+    const stamp = fields.done && !cur?.doneAt ? { doneAt: Date.now() } : fields.done === false ? { doneAt: null } : {};
+    await store.put('fingerset', { grip, hand, idx, seconds: 10, ...fields, ...stamp }, { id: fid, date });
     if (startTimer) haptic('success');
     if (startTimer) startRest(`${grip}, ${hand === 'L' ? 'left' : 'right'} set ${idx + 1}`);
   }
