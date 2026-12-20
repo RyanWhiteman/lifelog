@@ -1,6 +1,6 @@
 // Offline support: the whole app is cached on first visit and served from the cache after that.
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'lifelog-3.4.3';
+const VERSION = 'lifelog-3.4.4';
 const FILES = [
   './',
   './index.html',

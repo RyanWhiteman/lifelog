@@ -200,6 +200,13 @@ export async function migrate() {
     if (!store.get('habit_vitamins')) await store.put('habit', { name: 'Vitamins', kind: 'single', target: 1, icon: 'pill', iconAuto: false, color: '#FF9500', days: ALL_DAYS, order: order++, startOn: today, manualFrom: today, supplements: true }, { id: 'habit_vitamins' });
     await store.setSetting('habits343', true);
   }
+  // 3.4.4: Creatine, a one-tap daily habit
+  if (hasOwnerRoutine() && !store.setting('habits344', false)) {
+    const order = Math.max(0, ...store.all('habit').map((h) => Number(h.data.order) || 0)) + 1;
+    const today = day.today();
+    if (!store.get('habit_creatine')) await store.put('habit', { name: 'Creatine', kind: 'single', target: 1, icon: 'pill', iconAuto: false, color: '#BF5AF2', days: ALL_DAYS, order, startOn: today, manualFrom: today }, { id: 'habit_creatine' });
+    await store.setSetting('habits344', true);
+  }
   // 3.4.2: rename decline sit ups (same record, so history stays)
   const ds = store.get('ex_weighted-decline-sit-ups');
   if (ds && !ds.deleted && ds.data.name === 'Weighted Decline Sit Ups') await store.put('exercise', { name: 'Weighted Twisting Decline Sit Ups' }, { id: ds.id });
