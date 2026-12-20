@@ -77,10 +77,19 @@ export function searchFoods(q) {
 
 export async function usdaSearch(query) {
   const key = store.setting('usdaKey', '') || 'DEMO_KEY';
-  const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key)}&pageSize=12&query=${encodeURIComponent(query)}`;
-  const res = await fetch(url);
-  if (res.status === 429) throw new Error('USDA limit reached for now. Add your own free key in Edit › Data.');
-  if (!res.ok) throw new Error(`USDA search failed (${res.status})`);
+  const base = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key)}`;
+  const limitMsg = key === 'DEMO_KEY'
+    ? 'The shared USDA demo key is busy or used up. Add your own free key in Edit › Data & sync (takes a minute).'
+    : 'USDA says the search limit is used up for now. Try again in an hour.';
+  // 1) simple GET; 2) if the USDA rejects it, the documented POST form
+  let res = await fetch(`${base}&pageSize=12&query=${encodeURIComponent(query)}`).catch(() => null);
+  if (res && res.status === 400) {
+    res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, pageSize: 12 }) }).catch(() => null);
+  }
+  if (!res) throw new Error(navigator.onLine ? 'Could not reach the USDA database' : 'You are offline. The USDA lookup needs a connection.');
+  if (res.status === 429) throw new Error(limitMsg);
+  if (res.status === 403) throw new Error('USDA did not accept the API key. Check it in Edit › Data & sync.');
+  if (!res.ok) throw new Error(key === 'DEMO_KEY' ? limitMsg : `USDA search failed (${res.status})`);
   const json = await res.json();
   return (json.foods || []).map((f) => {
     const n = {};

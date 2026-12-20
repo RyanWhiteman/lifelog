@@ -322,7 +322,7 @@ function DataPage({ onBack, syncState }) {
     </section>
     <section class="card">
       <h2 style="font-size:17px;font-weight:700">USDA food lookup</h2>
-      <p class="small muted">Works out of the box with a shared demo key that has a low hourly limit. A free personal key from api.data.gov removes the limit.</p>
+      <p class="small muted">The shared demo key allows about 30 searches an hour and is often busy. Get a free personal key (1,000 an hour) at api.data.gov/signup. It arrives by email in a minute; paste it here.</p>
       <input class="input" value=${usda} onInput=${(e) => setUsda(e.target.value)} onChange=${() => store.setSetting('usdaKey', usda.trim())} placeholder="Optional API key" />
     </section>
     <section class="card">
