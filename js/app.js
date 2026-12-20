@@ -67,6 +67,7 @@ function Main({ onSignOut }) {
     ${tab === 'today' && html`<${TodayView} key="today" date=${date} setDate=${setDate} syncState=${syncState} username=${auth.current()?.username}
       goEditHabit=${(id) => { setEditInit({ page: 'habit', id }); haptic('light'); setTab('edit'); window.scrollTo(0, 0); }}
       goAccount=${() => { setEditInit({ page: 'account' }); setTab('edit'); window.scrollTo(0, 0); }}
+      goTallies=${() => { setEditInit({ page: 'tallies' }); setTab('edit'); window.scrollTo(0, 0); }}
       goWorkout=${() => pick('workout')} />`}
     ${tab === 'workout' && html`<${WorkoutView} key="workout" date=${date} setDate=${setDate} />`}
     ${tab === 'stats' && html`<${StatsView} key="stats" />`}

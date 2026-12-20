@@ -194,6 +194,30 @@ export function nutrientDays(key, from, to) {
   return out;
 }
 
+// ======================= Tallies (cigarettes, drinks, anything you count) =======================
+// `counter` = what you count (name, icon, color, optional daily limit, order, archived);
+// `tally` (id `tally:<counterId>:<date>`) = how many that day.
+export const tallyId = (counterId, date) => `tally:${counterId}:${date}`;
+export const tallyCounters = () => store.all('counter').filter((c) => !c.data.archived).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
+export const tallyOn = (counterId, date) => Number(store.data(tallyId(counterId, date))?.count) || 0;
+export function tallyWeek(counterId, date) {
+  let n = 0;
+  for (let i = 0; i < 7; i++) n += tallyOn(counterId, day.addDays(date, -i));
+  return n;
+}
+export function tallyDays(counterId, from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = day.addDays(d, 1)) out.push({ date: d, value: tallyOn(counterId, d) });
+  return out;
+}
+// Days before you started counting something aren't zeros.
+export function tallyStart(counterId) {
+  const c = store.get(counterId);
+  const first = store.all('tally').filter((t) => t.data.counterId === counterId).map((t) => t.date).sort()[0];
+  const made = c?.createdAt ? day.today(new Date(c.createdAt)) : null;
+  return [first, made].filter(Boolean).sort()[0] || null;
+}
+
 // ======================= Steps =======================
 export const stepsOn = (date) => Number(store.data(`steps:${date}`)?.count) || 0;
 export const stepGoal = () => Number(store.setting('stepGoal', 10000)) || 0;
@@ -797,7 +821,7 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 1;
+export const DAILY_V = 2;
 export function dailySummary(date) {
   const t = dayTotals(date);
   const rg = dayRange(date);
@@ -843,6 +867,12 @@ export function dailySummary(date) {
     runMiles: run?.distance ? Number(run.distance) : null,
     runMinutes: run?.durationSec ? r1(run.durationSec / 60) : null,
   };
+  // one column per counted thing, e.g. tally_cigarettes, tally_drinks
+  for (const c of store.all('counter')) {
+    const slug = String(c.data.name || c.id).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const v = store.data(tallyId(c.id, date));
+    out[`tally_${slug}`] = v ? Number(v.count) || 0 : null;
+  }
   return out;
 }
 

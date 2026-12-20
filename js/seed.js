@@ -115,6 +115,14 @@ export async function migrate() {
       await store.put('habit', { manualFrom: day.today() }, { id: r.id });
     }
   }
+  // 3.2.0: things to tally on the home screen. Added once; deleting them later is respected.
+  if (!store.setting('countersSeeded', false)) {
+    if (!store.all('counter').length) {
+      await store.put('counter', { name: 'Cigarettes', icon: 'cigarette', iconAuto: false, color: '#8E8E93', limit: null, order: 0 }, { id: 'counter_cigarettes' });
+      await store.put('counter', { name: 'Drinks', icon: 'drink', iconAuto: false, color: '#BF5AF2', limit: null, order: 1 }, { id: 'counter_drinks' });
+    }
+    await store.setSetting('countersSeeded', true);
+  }
   // 3.1.0: one summary row per day for the sheet's `daily` tab (rebuilt when DAILY_V changes).
   if (store.setting('dailyV', 0) !== D.DAILY_V) {
     const dates = [...new Set(store.everything().filter((r) => r.date && r.type !== 'daily' && !r.deleted).map((r) => r.date))];

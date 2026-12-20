@@ -157,6 +157,14 @@ function Home({ from, to, push }) {
       chart=${html`<${MiniBars} values=${weekCounts} color="#FF9F0A" width=${96} />`} onClick=${() => push({ page: 'training' })} />
     <${HC} icon="climb" color="var(--purple)" title="Climbing" value=${cm.peak != null ? `V${cm.peak}` : '—'} unit="best" sub=${`${vByDate.size} sessions · ${cm.sends} sends`}
       chart=${vSeries.length > 1 && html`<${Spark} values=${vSeries.slice(-20)} color="#BF5AF2" width=${110} height=${34} />`} onClick=${() => push({ page: 'climbing' })} />
+    ${D.tallyCounters().map((c) => {
+      const start = D.tallyStart(c.id);
+      const pts = start ? D.tallyDays(c.id, start > from ? start : from, to) : [];
+      const avg = mean(pts.map((p) => p.value));
+      const last14 = dates(day.addDays(to, -13), to).map((d) => D.tallyOn(c.id, d));
+      return html`<${HC} icon=${c.data.icon || 'plus'} color=${habitColor(c.data.color)} title=${c.data.name} value=${pts.length ? fmtW(D.round(avg, 1)) : '—'} unit="a day" sub=${pts.length ? `${pts.filter((p) => p.value === 0).length} of ${pts.length} days at zero` : 'Count on the Today tab'}
+        chart=${html`<${MiniBars} values=${last14} color=${habitColor(c.data.color)} />`} onClick=${() => push({ page: 'tally', id: c.id })} />`;
+    })}
     <${HC} icon="run" color="var(--red)" title="Steps" value=${stepPts.length ? num(stepAvg) : '—'} unit="a day" sub=${stepPts.length ? `${stepPts.length} days logged${D.stepGoal() ? ` · goal on ${stepPts.filter((p) => p.value >= D.stepGoal()).length}` : ''}` : 'Log steps on the Today tab'}
       chart=${html`<${MiniBars} values=${dates(day.addDays(to, -13), to).map((d) => D.stepsOn(d))} color="#FF453A" />`} onClick=${() => push({ page: 'steps' })} />
     <${HC} icon="run" color="var(--blue)" title="Cardio" value=${num(miles, 1)} unit="mi" sub=${`${runs.length} runs · ${(runs.length / weeks).toFixed(1)} a week`} onClick=${() => push({ page: 'cardio' })} />
@@ -329,6 +337,37 @@ function BodyPage({ from, to }) {
       <div class="mini" style="background:var(--card);padding:14px"><span class="k">Estimated maintenance</span><span class="v num">${maint ? num(maint) : '—'}</span><span class="small faint">${maint ? 'kcal per day' : 'needs ~2 weeks of data'}</span></div>
     </div>
     <p class="group-foot">Maintenance compares what you ate with how your 7-day average weight moved (about 3,500 kcal per pound).</p>`;
+}
+
+// ======================= Tallies =======================
+function TallyPage({ id, from, to }) {
+  const c = store.data(id);
+  if (!c) return html`<p class="muted">Not found.</p>`;
+  const start = D.tallyStart(id);
+  const s = start && start > from ? start : from;
+  const pts = start ? D.tallyDays(id, s, to) : [];
+  const color = habitColor(c.color);
+  const avg = mean(pts.map((p) => p.value));
+  const total = pts.reduce((a, p) => a + p.value, 0);
+  const zero = pts.filter((p) => p.value === 0).length;
+  const under = c.limit ? pts.filter((p) => p.value <= c.limit).length : null;
+  // current run of zero days
+  let run = 0;
+  for (let i = pts.length - 1; i >= 0 && pts[i].value === 0; i--) run++;
+  const byWd = Array.from({ length: 7 }, (_, i) => mean(pts.filter((p) => day.weekday(p.date) === i).map((p) => p.value)));
+  const fmtV = (v) => fmtW(D.round(v, 1));
+  return html`
+    <section class="card">
+      <${Headline} label="Average" value=${pts.length ? fmtV(avg) : '—'} unit="a day" sub=${pts.length ? `${total} in ${pts.length} days${start > from ? ` (counting since ${day.pretty(start)})` : ''}` : 'Nothing counted yet'} />
+      <${DayChart} label=${`${c.name} per day with 7-day trend`} points=${pts} trend=${D.movingAverage(pts, 7)} from=${from} to=${to} color=${color} goal=${c.limit || null} goalLabel=${c.limit ? `Limit ${c.limit}` : ''} limit=${true} fmt=${(v) => fmtW(D.round(v, 1))} />
+      <${ChartLegend} color=${color} s=${{}} />
+    </section>
+    ${pts.length > 0 && html`<div class="grid3">
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">Zero days</span><span class="v num">${zero}/${pts.length}</span><span class="small faint">days</span></div>
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">Zero streak</span><span class="v num">${run}</span><span class="small faint">days now</span></div>
+      <div class="mini" style="background:var(--card);padding:12px"><span class="k">${under != null ? 'Under limit' : 'Most in a day'}</span><span class="v num">${under != null ? `${under}/${pts.length}` : Math.max(...pts.map((p) => p.value))}</span><span class="small faint">${under != null ? 'days' : ''}</span></div>
+    </div>`}
+    ${pts.length > 13 && html`<${Card} title="By weekday"><${BarChart} label=${`Average ${c.name} by weekday`} bars=${byWd.map((v, i) => ({ label: day.DAY_SHORT[i].slice(0, 1), value: D.round(v, 1), color }))} valueFmt=${fmtV} height=${120} /></${Card}>`}`;
 }
 
 // ======================= Steps =======================
@@ -718,6 +757,7 @@ function titleOf(p) {
     case 'muscles': return 'Muscles';
     case 'cardio': return 'Cardio';
     case 'steps': return 'Steps';
+    case 'tally': return store.data(p.id)?.name || 'Tally';
     case 'climbing': return 'Climbing';
     case 'fingers': return 'Finger training';
     default: return 'Stats';
@@ -762,6 +802,7 @@ export function StatsView() {
     case 'muscles': body = html`<${MusclesPage} ...${ctx} />`; break;
     case 'cardio': body = html`<${CardioPage} ...${ctx} />`; break;
     case 'steps': body = html`<${StepsPage} ...${ctx} />`; break;
+    case 'tally': body = html`<${TallyPage} ...${ctx} id=${cur.id} />`; break;
     case 'climbing': body = html`<${ClimbingPage} ...${ctx} />`; break;
     case 'fingers': body = html`<${FingersPage} ...${ctx} />`; break;
     default: body = html`<${Home} ...${ctx} />`;

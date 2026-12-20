@@ -2,7 +2,7 @@ import { html, useState, useMemo, useRef, useEffect } from '../../vendor/preact-
 import * as store from '../core/store.js';
 import * as day from '../core/day.js';
 import * as D from '../domain.js';
-import { Icon, Sheet, toast, num, fmtW, compressImage, Page, haptic, AnimatedNumber, Ring, useLongPress, ContextMenu, habitColor, Toggle, HC } from './common.js';
+import { Icon, Sheet, toast, num, fmtW, compressImage, Page, haptic, AnimatedNumber, Ring, useLongPress, ContextMenu, habitColor, Toggle, HC, Segmented } from './common.js';
 import { Spark, MiniBars } from './charts.js';
 
 // ======================= Shared: week strip (sliding selection) =======================
@@ -60,10 +60,30 @@ export function Thumb({ food, lg }) {
   return html`<span class=${'thumb' + (lg ? ' lg' : '')} aria-hidden="true">${(food?.name || '?').slice(0, 1).toUpperCase()}</span>`;
 }
 
+// How a food is usually logged: by servings or by grams. Remembered per food (`logBy`); foods
+// whose label is one serving (or a piece, cup, …) default to servings.
+export const servingName = (f, n = 1) => {
+  const u = f?.unitName && f.unitName !== 'serving' ? f.unitName : 'serving';
+  return n === 1 ? u : `${u}s`;
+};
+export const canServe = (f) => Boolean(f?.gramsUnknown || (f?.unitName && Number(f?.unitGrams) > 0));
+export const canWeigh = (f) => Boolean(f && !f.gramsUnknown);
+export function logsByServing(f) {
+  if (!canServe(f)) return false;
+  if (!canWeigh(f)) return true;
+  return f.logBy ? f.logBy === 'serving' : true;
+}
+
 export function perLabel(f) {
   const kcal = f.nMin?.calories != null ? `${rangeText(f.nMin.calories, f.nMax.calories)}` : num(Number(f.n?.calories) || 0);
   const pro = f.nMin?.protein != null ? `${rangeText(f.nMin.protein, f.nMax.protein, 1)}` : num(f.n?.protein, 1);
-  return `${f.brand ? f.brand + ' · ' : ''}${kcal} kcal · ${pro} g protein ${f.gramsUnknown ? 'a serving' : `per ${fmtW(f.per || 100)} g`}`;
+  const per = f.gramsUnknown ? `a ${servingName(f)}` : logsByServing(f) ? `a ${servingName(f)} (${fmtW(f.unitGrams)} g)` : `per ${fmtW(f.per || 100)} g`;
+  // the numbers are stored for `per` grams; show them for one serving when that's how it's logged
+  if (!f.gramsUnknown && logsByServing(f) && Number(f.unitGrams) !== Number(f.per || 100)) {
+    const r = Number(f.unitGrams) / (Number(f.per) || 100);
+    return `${f.brand ? f.brand + ' · ' : ''}${num((Number(f.n?.calories) || 0) * r)} kcal · ${num((Number(f.n?.protein) || 0) * r, 1)} g protein ${per}`;
+  }
+  return `${f.brand ? f.brand + ' · ' : ''}${kcal} kcal · ${pro} g protein ${per}`;
 }
 
 // Calories and protein: one number each, or a low and a high number when you're not sure.
@@ -110,6 +130,7 @@ export function FoodForm({ initial = {}, onSave, onCancel, allowTransient, saveL
   const setN = (k, v) => setF({ ...f, n: { ...f.n, [k]: v === '' ? '' : Number(String(v).replace(',', '.')) } });
   const extra = D.NUTRIENTS.slice(2);
   const amountKnown = Number(String(f.per).replace(',', '.')) > 0;
+  const [logBy, setLogBy] = useState(initial.logBy || 'serving');
   const filled = extra.filter((n) => f.n[n.key] !== undefined && f.n[n.key] !== '').length;
 
   async function pick(e) {
@@ -137,6 +158,7 @@ export function FoodForm({ initial = {}, onSave, onCancel, allowTransient, saveL
       clean.unitName = 'serving';
       clean.unitGrams = grams || 100;
     }
+    clean.logBy = grams ? logBy : 'serving';
     onSave(clean, { photo, asPreset: saving });
   }
 
@@ -155,7 +177,8 @@ export function FoodForm({ initial = {}, onSave, onCancel, allowTransient, saveL
     <label class="field"><span>Weight of that amount (optional)</span>
       <div class="row" style="gap:8px"><input class="input" inputmode="decimal" value=${f.per} onInput=${(e) => setF({ ...f, per: e.target.value })} placeholder="1 serving" aria-label="Weight in grams" /><span class="muted" style="font-weight:600">g</span></div>
     </label>
-    <p class="small muted" style="margin-top:-6px">${amountKnown ? 'You can log this by grams or by servings.' : 'Leave the weight empty to log it by servings.'} Carbs, fats, vitamins and minerals are researched later from the name, brand and notes; nothing else to type.</p>
+    ${amountKnown && html`<div class="between"><span class="small" style="font-weight:600">Usually log it by</span><div style="width:190px"><${Segmented} label="Usually log it by" value=${logBy} onChange=${setLogBy} options=${[{ value: 'serving', label: 'Servings' }, { value: 'grams', label: 'Grams' }]} /></div></div>`}
+    <p class="small muted" style="margin-top:-6px">${amountKnown ? 'You can switch between servings and grams each time you add it.' : 'Leave the weight empty to log it by servings.'} Carbs, fats, vitamins and minerals are researched later from the name, brand and notes; nothing else to type.</p>
     <button class="link-btn" style="align-self:flex-start;padding-left:0" onClick=${() => { haptic('select'); setMore(!more); }}>${more ? 'Hide other nutrients' : `Other nutrients${filled ? ` · ${filled} filled` : ' (optional)'}`}</button>
     ${more && html`<div class="grid2 anim-fade">${extra.map((n) => html`<label class="field"><span>${n.label} (${n.unit})</span><input class="input" inputmode="decimal" value=${f.n[n.key] ?? ''} onInput=${(e) => setN(n.key, e.target.value)} /></label>`)}</div>`}
     ${allowTransient && html`<div class="between"><span style="font-weight:600">Save to my foods</span><${Toggle} on=${asPreset} label="Save to my foods" onChange=${setAsPreset} /></div>`}
@@ -292,8 +315,9 @@ export function AddFoodSheet({ date, start, onClose }) {
   const [serv, setServ] = useState('1');
   const [query, setQuery] = useState(start.query || '');
   const [food, setFood] = useState(start.food ? { id: start.food.id, ...start.food.data } : null);
-  const [amount, setAmount] = useState(start.food?.data.gramsUnknown ? '1' : '');
-  const [useUnit, setUseUnit] = useState(Boolean(start.food?.data.gramsUnknown));
+  const [amount, setAmount] = useState(start.food && logsByServing(start.food.data) ? '1' : '');
+  const [useUnit, setUseUnit] = useState(Boolean(start.food && logsByServing(start.food.data)));
+  const [weighing, setWeighing] = useState(false);
   const [usda, setUsda] = useState({ loading: false, items: [], error: '' });
   const [prefill, setPrefill] = useState(start.mode === 'new' && start.query ? { name: start.query } : null);
   const amountRef = useRef();
@@ -313,15 +337,18 @@ export function AddFoodSheet({ date, start, onClose }) {
 
   function choose(rec) {
     setFood({ id: rec.id, ...rec.data });
-    setAmount(rec.data.gramsUnknown ? '1' : '');
-    setUseUnit(Boolean(rec.data.gramsUnknown));
+    setAmount(logsByServing(rec.data) ? '1' : '');
+    setUseUnit(logsByServing(rec.data));
+    setWeighing(false);
     setMode('amount');
   }
 
-  async function logFood(fd, g) {
+  async function logFood(fd, g, bySrv = false) {
     const per = Number(fd.per) || 100;
     const entry = { foodId: fd.id || null, name: fd.name, grams: fd.gramsUnknown ? 0 : D.round(g, 1), portion: D.round(g / per, 3), n: D.nutrientsFor(fd, g), ...D.rangeFor(fd, g), source: fd.id ? 'saved food' : 'one-off' };
-    if (fd.gramsUnknown) Object.assign(entry, { gramsUnknown: true, servings: D.round(g / per, 2) });
+    if (fd.gramsUnknown) Object.assign(entry, { gramsUnknown: true, servings: D.round(g / per, 2), unit: 'serving' });
+    else if (bySrv) Object.assign(entry, { servings: D.round(g / Number(fd.unitGrams), 2), unit: 'serving', unitName: servingName(fd) });
+    else entry.unit = 'g';
     if (fd.brand) entry.brand = fd.brand;
     if (fd.notes) entry.notes = fd.notes;
     await store.put('foodlog', entry, { date });
@@ -333,7 +360,10 @@ export function AddFoodSheet({ date, start, onClose }) {
       return toast(byUnit ? 'Enter how many servings' : 'Enter how much you ate');
     }
     haptic('success');
-    await logFood(food, grams);
+    await logFood(food, grams, byUnit);
+    // remember servings vs grams for next time
+    const pref = byUnit ? 'serving' : 'grams';
+    if (food.id && canServe(food) && canWeigh(food) && food.logBy !== pref) await store.put('food', { logBy: pref }, { id: food.id });
     toast(`Added ${food.name}`, 'check');
     onClose();
   }
@@ -418,7 +448,7 @@ export function AddFoodSheet({ date, start, onClose }) {
           return choose(rec);
         }
         haptic('success');
-        await logFood({ id: rec.id, ...rec.data }, rec.data.per);
+        await logFood({ id: rec.id, ...rec.data }, rec.data.per, logsByServing(rec.data));
         toast(`Added ${rec.data.name} · saved to your foods`, 'check');
         return onClose();
       }
@@ -429,7 +459,7 @@ export function AddFoodSheet({ date, start, onClose }) {
         return setMode('amount');
       }
       haptic('success');
-      await logFood({ ...clean, id: null }, clean.per);
+      await logFood({ ...clean, id: null }, clean.per, logsByServing(clean));
       toast(`Added ${clean.name}`, 'check');
       onClose();
     }} />`;
@@ -459,20 +489,41 @@ export function AddFoodSheet({ date, start, onClose }) {
       </div>
       <button class="btn ghost" onClick=${() => setMode('search')}>Choose something else</button>`;
   } else {
-    const canSwitch = !food.gramsUnknown && food.unitName && Number(food.unitGrams) > 0;
+    const both = canServe(food) && canWeigh(food);
+    const switchTo = (srv) => {
+      if (srv === byUnit) return;
+      haptic('select');
+      const v = Number(amount) || 0;
+      // keep the same amount when switching
+      setAmount(v > 0 ? String(srv ? D.round(v / Number(food.unitGrams), 2) : D.round(v * Number(food.unitGrams), 0)) : srv ? '1' : '');
+      setUseUnit(srv);
+    };
+    async function setWeight(w) {
+      const g = Number(String(w).replace(',', '.'));
+      if (!(g > 0)) return toast('Enter the weight of one serving');
+      haptic('success');
+      // the label values were for one serving, so one serving = g grams
+      const upd = { per: g, unitGrams: g, unitName: food.unitName || 'serving', gramsUnknown: false };
+      if (food.id) await store.put('food', upd, { id: food.id });
+      setFood({ ...food, ...upd });
+      setWeighing(false);
+      toast('Serving weight saved', 'check');
+    }
     body = html`
       <div class="card" style="background:var(--card2);gap:14px">
         <div class="row"><${Thumb} food=${food} /><div class="grow"><div style="font-weight:700;font-size:16px">${food.name}</div><div class="small muted">${perLabel(food)}</div></div></div>
+        ${both && html`<${Segmented} label="Log by" value=${byUnit ? 'serving' : 'g'} onChange=${(v) => switchTo(v === 'serving')} options=${[{ value: 'serving', label: `${servingName(food, 2)[0].toUpperCase()}${servingName(food, 2).slice(1)}` }, { value: 'g', label: 'Grams' }]} />`}
         <div class="row">
           <label class="row grow" style="height:56px;padding:0 16px;border-radius:14px;background:var(--card)">
-            <span class="small muted">${byUnit ? 'Servings' : 'Amount'}</span>
+            <span class="small muted">${byUnit ? servingName(food, 2)[0].toUpperCase() + servingName(food, 2).slice(1) : 'Grams'}</span>
             <input ref=${amountRef} class="grow rnd" inputmode="decimal" value=${amount} onInput=${(e) => setAmount(e.target.value.replace(',', '.'))} onKeyDown=${(e) => e.key === 'Enter' && add()} placeholder="0" aria-label=${byUnit ? 'Servings eaten' : 'Amount eaten'} style="background:transparent;border:0;font-size:26px;font-weight:700;text-align:right;outline:none;width:100%" />
-            <span style="font-weight:600;color:var(--muted)">${byUnit ? (food.unitName === 'serving' ? '' : food.unitName) : 'g'}</span>
+            <span style="font-weight:600;color:var(--muted)">${byUnit ? '' : 'g'}</span>
           </label>
           ${byUnit && stepper(amount, setAmount)}
-          ${canSwitch && !byUnit && html`<button class="btn ghost" style="height:56px;white-space:nowrap" onClick=${() => { haptic('select'); setUseUnit(true); setAmount('1'); }}>${food.unitName}s</button>`}
         </div>
-        ${canSwitch && byUnit && html`<button class="link-btn" style="align-self:flex-start;padding:0" onClick=${() => { haptic('select'); setUseUnit(false); setAmount(''); }}>Enter grams instead (1 ${food.unitName} = ${fmtW(food.unitGrams)} g)</button>`}
+        ${byUnit && both && Number(amount) > 0 && html`<span class="small muted" style="margin-top:-6px">= ${fmtW(D.round(grams, 0))} g</span>`}
+        ${!both && byUnit && !weighing && html`<button class="link-btn" style="align-self:flex-start;padding:0" onClick=${() => { haptic('light'); setWeighing(true); }}>Know what one serving weighs? Add it to also log in grams</button>`}
+        ${weighing && html`<div class="row anim-fade" style="gap:8px"><input class="num-input" style="width:100px;height:44px" inputmode="decimal" autofocus placeholder="g" aria-label="Weight of one serving in grams" onKeyDown=${(e) => e.key === 'Enter' && setWeight(e.target.value)} onChange=${(e) => setWeight(e.target.value)} /><span class="small muted">grams in one serving</span></div>`}
         <${MacroTiles} n=${n} />
         ${after(n)}
         <button class="btn block" onClick=${add}>Add to ${where}</button>
@@ -488,25 +539,35 @@ export function AddFoodSheet({ date, start, onClose }) {
 function LogSheet({ date, onClose }) {
   const logs = store.onDate('foodlog', date).sort((a, b) => a.createdAt - b.createdAt);
   const [edit, setEdit] = useState(null);
-  const amountOf = (l) => (l.quick || (!l.grams && !l.gramsUnknown) ? '' : l.gramsUnknown ? `${fmtW(l.servings || 1)} serving${(l.servings || 1) === 1 ? '' : 's'} · ` : `${fmtW(l.grams)} g · `);
+  const bySrv = (l) => Boolean(l.gramsUnknown || (l.unit === 'serving' && l.servings) || (l.mealId && l.servings));
+  const amountOf = (l) => {
+    if (l.quick || (!l.grams && !l.gramsUnknown)) return '';
+    if (bySrv(l) && !l.mealId) {
+      const s = l.servings || 1;
+      const u = l.unitName ? (s === 1 ? l.unitName.replace(/s$/, '') : l.unitName.endsWith('s') ? l.unitName : `${l.unitName}s`) : s === 1 ? 'serving' : 'servings';
+      return `${fmtW(s)} ${u}${l.grams ? ` (${fmtW(l.grams)} g)` : ''} · `;
+    }
+    return `${fmtW(l.grams)} g · `;
+  };
   return html`<${Sheet} title=${`Food log · ${day.pretty(date)}`} onClose=${onClose}>
     ${!logs.length && html`<p class="muted">Nothing logged on this day.</p>`}
     <div>${logs.map((r) => {
       const l = r.data;
       const editable = l.gramsUnknown || l.grams > 0;
+      const srv = bySrv(l) && !l.mealId;
       return html`<div class="list-row">
         <div class="grow" style="min-width:0"><div style="font-weight:600">${l.name}${l.mealId ? html`<span class="small muted" style="font-weight:500"> · meal${l.servings && l.servings !== 1 ? ` ×${fmtW(l.servings)}` : ''}</span>` : ''}</div><div class="small muted">${amountOf(l)}${l.nMin?.calories != null ? rangeText(l.nMin.calories, l.nMax.calories) : num(l.n?.calories)} kcal · ${l.nMin?.protein != null ? rangeText(l.nMin.protein, l.nMax.protein, 1) : num(l.n?.protein, 1)} g protein${l.estimate ? html` <span class="badge-soft">estimate</span>` : ''}</div>${(l.brand || l.notes) && html`<div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${[l.brand, l.notes].filter(Boolean).join(' · ')}</div>`}${l.ingredients && html`<div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.ingredients}</div>`}</div>
         ${edit === r.id
-          ? html`<input class="num-input" style="width:80px" inputmode="decimal" autofocus defaultValue=${l.gramsUnknown ? l.servings || 1 : l.grams} aria-label=${l.gramsUnknown ? 'Servings' : 'Grams'} onChange=${async (e) => {
+          ? html`<input class="num-input" style="width:80px" inputmode="decimal" autofocus defaultValue=${srv ? l.servings || 1 : l.grams} aria-label=${srv ? 'Servings' : 'Grams'} onChange=${async (e) => {
               const v = Number(e.target.value.replace(',', '.'));
               if (v > 0) {
                 haptic('success');
-                const ratio = l.gramsUnknown ? v / (l.servings || 1) : v / (l.grams || 1);
+                const ratio = srv ? v / (l.servings || 1) : v / (l.grams || 1);
                 const sc = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, x]) => [k, D.round(x * ratio, k === 'calories' ? 0 : 2)]));
                 const n = sc(l.n);
                 const rg = l.nMin ? { nMin: sc(l.nMin), nMax: sc(l.nMax) } : {};
                 const extra = l.items ? (() => { const items = l.items.map((it) => ({ ...it, grams: D.round(Number(it.grams) * ratio, 1) })); return { items, ingredients: D.ingredientsText(items) }; })() : {};
-                const amt = l.gramsUnknown ? { servings: v } : { grams: v, ...(l.servings && l.mealId ? { servings: D.round(l.servings * ratio, 2) } : {}) };
+                const amt = srv ? { servings: v, ...(l.grams ? { grams: D.round(l.grams * ratio, 1) } : {}) } : { grams: v, ...(l.servings ? { servings: D.round(l.servings * ratio, 2) } : {}) };
                 await store.put('foodlog', { ...amt, n, ...rg, ...(l.portion != null ? { portion: D.round(l.portion * ratio, 3) } : {}), ...extra }, { id: r.id });
               }
               setEdit(null);
@@ -650,6 +711,35 @@ function WeightCard({ date }) {
   </section>`;
 }
 
+// ======================= Home: tallies (cigarettes, drinks, …) =======================
+function TallyCard({ date, goEdit }) {
+  const counters = D.tallyCounters();
+  if (!counters.length) return null;
+  async function bump(c, d) {
+    const cur = D.tallyOn(c.id, date);
+    const next = Math.max(0, cur + d);
+    if (next === cur) return;
+    haptic(d > 0 ? 'medium' : 'select');
+    await store.put('tally', { counterId: c.id, count: next }, { id: D.tallyId(c.id, date), date });
+  }
+  return html`<section class="hc" style="gap:4px">
+    <div class="hc-head" style="--hc:var(--muted)"><${Icon} name="plus" size=${16} width=${2.4} /><span>Tallies</span>
+      ${goEdit && html`<button class="when" style="border:0;background:none;padding:4px 0 4px 8px;color:var(--link);font-weight:500" onClick=${goEdit}>Edit</button>`}</div>
+    ${counters.map((c) => {
+      const n = D.tallyOn(c.id, date);
+      const week = D.tallyWeek(c.id, date);
+      const col = habitColor(c.data.color);
+      return html`<div class="tally-row" style=${`--hcol:${col}`}>
+        <span class="hglyph" style="width:38px;height:38px"><${Icon} name=${c.data.icon || 'plus'} size=${19} stroke="#fff" width=${2.1} /></span>
+        <div class="grow"><div style="font-weight:600;font-size:16px">${c.data.name}</div><div class="small muted">${week} this week${c.data.limit ? ` · limit ${c.data.limit} a day` : ''}</div></div>
+        <button class="hminus" style="width:36px;height:36px;border-radius:18px" disabled=${!n} aria-label=${`One less ${c.data.name}`} onClick=${() => bump(c, -1)}><${Icon} name="minus" size=${16} width=${3} /></button>
+        <span class=${'tally-n rnd' + (c.data.limit && n > c.data.limit ? ' over' : '')} aria-live="polite">${n}</span>
+        <button class="tally-plus" aria-label=${`Add one ${c.data.name}`} onClick=${() => bump(c, 1)}><${Icon} name="plus" size=${20} width=${3} stroke="#fff" /></button>
+      </div>`;
+    })}
+  </section>`;
+}
+
 // ======================= Home: steps =======================
 function StepsCard({ date }) {
   const rec = store.data(`steps:${date}`);
@@ -744,7 +834,7 @@ function HabitRow({ habit, date, onMenu }) {
 }
 
 // ======================= Today view =======================
-export function TodayView({ date, setDate, syncState, goEditHabit, goWorkout, goAccount, username }) {
+export function TodayView({ date, setDate, syncState, goEditHabit, goWorkout, goAccount, goTallies, username }) {
   const habits = D.habitsFor(date);
   const done = habits.filter((h) => D.habitStatus(h, date).done).length;
   const [menu, setMenu] = useState(null);
@@ -772,6 +862,7 @@ export function TodayView({ date, setDate, syncState, goEditHabit, goWorkout, go
       ? html`<div class="habits">${habits.map((h) => html`<${HabitRow} key=${h.id} habit=${h} date=${date} onMenu=${openMenu} />`)}</div>`
       : html`<p class="muted center" style="padding:20px;text-align:center">No habits for this weekday. Add some in the Edit tab.</p>`}
     ${habits.length > 0 && html`<p class="small faint" style="text-align:center">Tap a ring to tick it · press and hold for more</p>`}
+    <${TallyCard} date=${date} goEdit=${goTallies} />
     <div class="section-h"><h2>Body and training</h2></div>
     <${StepsCard} date=${date} />
     <${WeightCard} date=${date} />

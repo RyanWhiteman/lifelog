@@ -46,3 +46,5 @@ Deploy › Manage deployments › pencil › Version: New version › Deploy. Th
 - Foods carry `brand` and `notes`: use them when researching a food's exact label.
 - `daily:<date>` records are a generated one-row-per-day summary for analysis (`dailySummary()`); add new fields there when a new kind of data arrives and bump `DAILY_V`. Read `DATA.md` before analysing data or adding an integration; keep it current.
 - Every record that an integration writes gets `source`, `externalId`, `importedAt` (see DATA.md).
+- Tallies (`counter` + `tally`) are generic counters on Today (default Cigarettes and Drinks). New things to count need no code, just a counter.
+- Foods log by servings or grams (`logBy`, remembered per food); show amounts in the unit they were logged in.

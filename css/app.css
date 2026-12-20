@@ -456,3 +456,12 @@ svg text { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif
 .est-lbl { font-size: 13px; font-weight: 600; }
 .est-row .qa-field { height: 46px; padding: 0 10px; }
 .est-row .qa-field input { font-size: 19px; }
+
+/* ---------- tallies ---------- */
+.tally-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; position: relative; }
+.tally-row + .tally-row { border-top: 0.5px solid var(--sep); }
+.tally-n { min-width: 34px; text-align: center; font-size: 24px; font-weight: 700; transition: color 0.2s; }
+.tally-n.over { color: var(--red); }
+.tally-plus { width: 44px; height: 44px; border-radius: 22px; border: 0; background: var(--hcol); display: inline-flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
+.tally-plus:active:not(:disabled) { transform: scale(0.9); }
+.hminus:disabled { opacity: 0.35; }

@@ -252,6 +252,49 @@ function Locations({ onBack }) {
   </div>`;
 }
 
+// ======================= Tallies =======================
+function TallyList({ go, onBack }) {
+  const all = store.all('counter').sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
+    <${Back} onBack=${onBack} title="Things you count" right=${html`<button class="btn sm" onClick=${() => go({ page: 'counter' })}>+ New</button>`} />
+    <div class="group">${all.map((c) => html`<button class="group-row" onClick=${() => go({ page: 'counter', id: c.id })}>
+      <span class="ico-tile" style=${`background:${habitColor(c.data.color)};width:32px;height:32px;border-radius:16px`}><${Icon} name=${c.data.icon || 'plus'} size=${17} stroke="#fff" /></span>
+      <span class="grow"><span class="t" style="display:block">${c.data.name}</span><span class="small muted">${c.data.archived ? 'Hidden from Today' : c.data.limit ? `Limit ${c.data.limit} a day` : 'No limit'}</span></span>
+      <span class="chev"><${Icon} name="right" size=${15} /></span>
+    </button>`)}
+    ${!all.length && html`<p class="muted small" style="padding:14px">Nothing yet. Add something to count with + New.</p>`}</div>
+    <p class="group-foot">Each one gets + and − buttons on the Today tab and a chart in Stats. Hiding one keeps its history.</p>
+  </div>`;
+}
+
+function CounterEditor({ id, onBack }) {
+  const existing = id ? store.data(id) : null;
+  const [c, setC] = useState({ name: '', icon: 'plus', iconAuto: true, color: COLORS[8], limit: '', ...(existing || {}) });
+  const set = (f) => setC({ ...c, ...f });
+  async function save() {
+    if (!c.name.trim()) { haptic('warn'); return toast('Give it a name'); }
+    haptic('success');
+    const lim = Number(c.limit);
+    const data = { ...c, name: c.name.trim(), limit: lim > 0 ? lim : null, order: c.order ?? store.all('counter').length };
+    await store.put('counter', data, { id: id || undefined, merge: false });
+    toast('Saved', 'check');
+    onBack();
+  }
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
+    <${Back} onBack=${onBack} title=${existing ? 'Edit tally' : 'New tally'} />
+    <section class="card">
+      <label class="field"><span>Name</span><input class="input" autofocus=${!existing} value=${c.name} onInput=${(e) => { const name = e.target.value; set(c.iconAuto !== false ? { name, icon: suggestIcon(name) || 'plus' } : { name }); }} placeholder="e.g. Cigarettes" /></label>
+      <div class="field"><span>Icon</span><div class="chips">${['cigarette', 'drink', 'beer', 'coffee', 'pill', 'phone', 'food', 'plus', 'star', 'heart'].map((k) => html`<button class="chip" style=${c.icon === k ? `background:${habitColor(c.color)};color:#fff` : ''} aria-label=${k} onClick=${() => { haptic('select'); set({ icon: k, iconAuto: false }); }}><${Icon} name=${k} size=${18} /></button>`)}</div></div>
+      <div class="field"><span>Colour</span><div class="chips">${COLORS.map((col) => html`<button aria-label=${'Colour ' + col} onClick=${() => { haptic('select'); set({ color: col }); }} style=${`width:36px;height:36px;border-radius:18px;border:0;box-shadow:${habitColor(c.color) === col ? `0 0 0 3px var(--card), 0 0 0 5.5px ${col}` : 'none'};background:${col}`}></button>`)}</div></div>
+      <label class="field"><span>Daily limit (optional)</span><input class="input" inputmode="numeric" value=${c.limit ?? ''} onInput=${(e) => set({ limit: e.target.value })} placeholder="No limit" /></label>
+      <p class="small muted">With a limit, the count turns red above it and Stats shows how many days stayed under.</p>
+      ${existing && html`<div class="between"><span>Show on Today</span><${Toggle} on=${!c.archived} label="Show on Today" onChange=${(v) => set({ archived: !v })} /></div>`}
+      <button class="btn block" onClick=${save}>Save</button>
+      ${existing && html`<button class="btn danger block" onClick=${async () => { if (confirm(`Delete ${existing.name}? Its history is deleted too. To keep the history, turn off "Show on Today" instead.`)) { for (const t of store.all('tally').filter((t) => t.data.counterId === id)) await store.remove(t.id); await store.remove(id); onBack(); } }}>Delete</button>`}
+    </section>
+  </div>`;
+}
+
 // ======================= Goals =======================
 function Goals({ onBack }) {
   const [g, setG] = useState(store.setting('proteinGoal', [150, 150, 150, 150, 150, 150, 150]).map(String));
@@ -433,6 +476,10 @@ function Home({ go, syncState }) {
         return html`<button class="group-row plain" onClick=${() => go({ page: 'schedule', dow: i })}><span class="muted" style="width:38px;font-size:14px;font-weight:600">${d}</span><span class="grow" style="font-weight:500">${p.name}${extras ? html` <span class="muted small">· ${extras}</span>` : ''}</span><span class="chev"><${Icon} name="right" size=${15} width=${2.4} /></span></button>`;
       })}
     </div>
+    <div class="group-head">Tallies</div>
+    <div class="group">
+      ${navRow('plus', '#8E8E93', 'Things you count', store.all('counter').filter((x) => !x.data.archived).map((x) => x.data.name).join(' · ') || 'Cigarettes, drinks, anything', 'tallies')}
+    </div>
     <div class="group-head">Library</div>
     <div class="group">
       ${navRow('workout', '#30D158', 'Exercises', `${store.all('exercise').length} exercises · muscles, sets, rep ranges`, 'exercises')}
@@ -469,6 +516,8 @@ export function EditView({ syncState, onSignOut, initial }) {
     case 'goals': return html`<${Goals} onBack=${back} />`;
     case 'data': return html`<${DataPage} onBack=${back} syncState=${syncState} />`;
     case 'account': return html`<${Account} onBack=${back} onSignOut=${onSignOut} />`;
+    case 'tallies': return html`<${TallyList} go=${go} onBack=${back} />`;
+    case 'counter': return html`<${CounterEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
     default: return html`<${Home} go=${go} syncState=${syncState} />`;
   }
 }

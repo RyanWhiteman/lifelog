@@ -20,6 +20,7 @@ joins. Go to the detailed tabs only for what it doesn't hold:
 | Habit by habit | `habitlog` + `habit` | ticks by hand; days before `manualFrom` were automatic (see SCHEMA) |
 | Climbing detail | `climb`, `climbsession` | V-grade, sent, location |
 | Finger training | `fingerset` | per hand, per grip |
+| Cigarettes, drinks, other counts | `tally` + `counter` | also as `tally_<name>` columns in `daily`; days before the first count are blank, not zero |
 
 ## Rules that keep analysis honest
 - **Day boundary is 3 am local.** A 1 am snack belongs to the day before.

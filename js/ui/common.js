@@ -53,11 +53,17 @@ export const ICONS = {
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
   flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  cigarette: '<rect x="2" y="14" width="20" height="4" rx="1"/><path d="M16 14v4"/><path d="M18 3c0 2-2 2-2 4s2 2 2 4"/><path d="M21 3c0 2-2 2-2 4s2 2 2 4"/>',
+  drink: '<path d="M7 3h10l-1 7a4 4 0 0 1-8 0z"/><path d="M12 14v7"/><path d="M8 21h8"/>',
+  beer: '<path d="M6 8h10v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/><path d="M16 11h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2"/><path d="M6 8a3 3 0 0 1 3-4 3 3 0 0 1 5 0 2 2 0 0 1 2 4"/>',
 };
 
 const KEYWORDS = [
   [/protein|meat|chicken/, 'protein'],
-  [/water|hydrat|drink/, 'water'],
+  [/cigarette|smok|vape|nicotine|cig\b/, 'cigarette'],
+  [/beer/, 'beer'],
+  [/alcohol|wine|drinks?\b|cocktail|shot/, 'drink'],
+  [/water|hydrat/, 'water'],
   [/teeth|tooth|floss|brush/, 'teeth'],
   [/finger|hang ?board|grip/, 'finger'],
   [/clean|room|tidy|house|chore|laundry/, 'home'],
