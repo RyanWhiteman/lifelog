@@ -1,0 +1,413 @@
+import { html, useState } from '../../vendor/preact-htm.js';
+import * as store from '../core/store.js';
+import * as sync from '../core/sync.js';
+import * as auth from '../core/auth.js';
+import { APP_VERSION } from '../config.js';
+import * as day from '../core/day.js';
+import * as D from '../domain.js';
+import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num } from './common.js';
+import { FoodForm, saveFood, Thumb } from './today.js';
+
+const KIND_LABEL = { single: 'Single tick', count: 'Count', auto: 'Auto' };
+const EX_KINDS = { weight: 'Weight × reps', dumbbell: 'Dumbbell (one hand)', weighted_bw: 'Body weight + added', bodyweight: 'Body weight (reps)' };
+
+function Back({ onBack, title, right }) {
+  return html`<div class="head" style="align-items:center">
+    <div class="row"><button class="icon-btn" aria-label="Back" onClick=${onBack}><${Icon} name="left" size=${18} /></button><h1 style="font-size:24px">${title}</h1></div>
+    ${right}
+  </div>`;
+}
+
+function habitType(h) {
+  if (h.kind === 'auto') return h.auto === 'protein' ? 'Auto · protein' : 'Auto · workout';
+  if (h.kind === 'count') return `Count · ${h.target}${h.autoFinger ? ' · 1 auto' : ''}`;
+  return 'Single';
+}
+
+// ======================= Habit editor =======================
+function HabitEditor({ id, weekday, onBack }) {
+  const existing = id ? store.data(id) : null;
+  const [h, setH] = useState(existing ? { ...existing } : { name: '', kind: 'single', target: 2, icon: 'star', color: COLORS.find((c) => !store.all('habit').some((x) => x.data.color === c && !x.data.archived)) || COLORS[0], days: [weekday], iconAuto: true });
+  const [pickIcon, setPickIcon] = useState(false);
+  const set = (f) => setH({ ...h, ...f });
+  function onName(v) {
+    set({ name: v, ...(h.iconAuto !== false && !existing ? { icon: suggestIcon(v) } : {}) });
+  }
+  async function save() {
+    if (!h.name.trim()) return toast('Name the habit');
+    const order = existing?.order ?? Math.max(-1, ...store.all('habit').map((x) => x.data.order ?? 0)) + 1;
+    const target = h.kind === 'count' ? Math.max(1, Number(h.target) || 2) : 1;
+    await store.put('habit', { ...h, name: h.name.trim(), target, order, days: h.days.length ? h.days : [weekday] }, { id: id || undefined, merge: false });
+    toast('Saved');
+    onBack();
+  }
+  async function del() {
+    if (!confirm(`Delete "${h.name}"? Its past check-ins stay in your history.`)) return;
+    await store.put('habit', { archived: true }, { id });
+    onBack();
+  }
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title=${existing ? 'Edit habit' : 'New habit'} />
+    <section class="card">
+      <div class="habit" style=${`background:${h.color}`}>
+        <span class="hicon"><${Icon} name=${h.icon} size=${22} stroke="#fff" /></span>
+        <div class="grow"><div class="hname">${h.name || 'Habit name'}</div></div>
+      </div>
+      <label class="field"><span>Name</span><input class="input" autofocus=${!existing} value=${h.name} onInput=${(e) => onName(e.target.value)} placeholder="e.g. Stretch 10 min" /></label>
+      <div class="field"><span>Icon ${h.iconAuto !== false && !existing ? '(picked from the name)' : ''}</span>
+        <button class="btn ghost sm" style="align-self:flex-start" onClick=${() => setPickIcon(!pickIcon)}>${pickIcon ? 'Done' : 'Choose icon'}</button>
+        ${pickIcon && html`<div class="chips">${Object.keys(ICONS).filter((k) => !['check', 'plus', 'minus', 'x', 'search', 'right', 'down', 'up', 'left', 'grip', 'info', 'download', 'trash', 'camera', 'calendar', 'cloud', 'stats', 'today'].includes(k)).map((k) => html`<button class=${'icon-btn' + (h.icon === k ? '' : '')} style=${h.icon === k ? `background:${h.color}` : ''} aria-label=${k} onClick=${() => set({ icon: k, iconAuto: false })}><${Icon} name=${k} size=${20} /></button>`)}</div>`}
+      </div>
+      <div class="field"><span>Colour</span><div class="chips">${COLORS.map((c) => html`<button aria-label=${'Colour ' + c} onClick=${() => set({ color: c })} style=${`width:36px;height:36px;border-radius:18px;border:${h.color === c ? '3px solid #fff' : '0'};background:${c}`}></button>`)}</div></div>
+      <div class="field"><span>Type</span><div class="chips">
+        ${['single', 'count'].map((k) => html`<button class=${'chip' + (h.kind === k ? ' on' : '')} onClick=${() => set({ kind: k })}>${KIND_LABEL[k]}</button>`)}
+        <button class=${'chip' + (h.kind === 'auto' && h.auto === 'protein' ? ' on' : '')} onClick=${() => set({ kind: 'auto', auto: 'protein' })}>Auto · protein goal</button>
+        <button class=${'chip' + (h.kind === 'auto' && h.auto === 'workout' ? ' on' : '')} onClick=${() => set({ kind: 'auto', auto: 'workout' })}>Auto · workout</button>
+      </div></div>
+      ${h.kind === 'count' && html`<label class="field"><span>Times per day</span><input class="input" inputmode="numeric" value=${h.target} onInput=${(e) => set({ target: e.target.value })} /></label>
+        <div class="between"><span style="font-size:14px">Tick one automatically when finger training is logged on climbing days</span><button class=${'toggle' + (h.autoFinger ? ' on' : '')} role="switch" aria-checked=${Boolean(h.autoFinger)} aria-label="Auto from finger training" onClick=${() => set({ autoFinger: !h.autoFinger })}></button></div>`}
+      ${h.kind === 'auto' && html`<p class="small muted">${h.auto === 'protein' ? 'Ticks itself when you reach the protein goal for that day (Edit › Goals).' : 'Ticks itself when you finish the workout, or log a run on a run day.'}</p>`}
+      <div class="field"><span>Days</span><div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">
+        ${day.DAY_SHORT.map((d, i) => {
+          const on = h.days.includes(i);
+          return html`<button class=${'chip' + (on ? ' on' : '')} style="justify-content:center;padding:0" aria-pressed=${on} onClick=${() => set({ days: on ? h.days.filter((x) => x !== i) : [...h.days, i].sort() })}>${d[0]}</button>`;
+        })}
+      </div>
+      <div class="row"><button class="btn ghost sm" onClick=${() => set({ days: [0, 1, 2, 3, 4, 5, 6] })}>Every day</button><button class="btn ghost sm" onClick=${() => set({ days: [1, 2, 3, 4, 5] })}>Weekdays</button></div></div>
+      <button class="btn block" onClick=${save}>Save habit</button>
+      ${existing && html`<button class="btn danger block" onClick=${del}>Delete habit</button>`}
+    </section>
+  </div>`;
+}
+
+// ======================= Schedule editor =======================
+function ScheduleEditor({ dow, onBack }) {
+  const sched = store.setting('schedule', {});
+  const [p, setP] = useState({ name: 'Rest Day', exercises: [], run: false, climb: false, finger: false, ...(sched[dow] || {}) });
+  const exs = store.all('exercise').sort((a, b) => a.data.name.localeCompare(b.data.name));
+  const set = (f) => setP({ ...p, ...f });
+  const move = (i, d) => {
+    const a = [...p.exercises];
+    const j = i + d;
+    if (j < 0 || j >= a.length) return;
+    [a[i], a[j]] = [a[j], a[i]];
+    set({ exercises: a });
+  };
+  async function save(copyTo = []) {
+    const next = { ...sched, [dow]: p };
+    for (const d of copyTo) next[d] = { ...p };
+    await store.setSetting('schedule', next);
+    toast('Schedule saved');
+    onBack();
+  }
+  const toggleRow = (label, key, hint) => html`<div class="between"><div><div style="font-weight:600">${label}</div>${hint && html`<div class="small muted">${hint}</div>`}</div><button class=${'toggle' + (p[key] ? ' on' : '')} role="switch" aria-checked=${Boolean(p[key])} aria-label=${label} onClick=${() => set({ [key]: !p[key] })}></button></div>`;
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title=${day.DAY_NAMES[dow]} />
+    <section class="card">
+      <label class="field"><span>Name</span><input class="input" value=${p.name} onInput=${(e) => set({ name: e.target.value })} /></label>
+      <div class="chips">${['Push Day', 'Pull Day', 'Leg Day', 'Rest Day'].map((n) => html`<button class="chip" onClick=${() => {
+        const src = Object.values(sched).find((s) => s.name === n);
+        set(src ? { ...src } : { name: n });
+      }}>${n}</button>`)}</div>
+      ${toggleRow('Climbing session', 'climb', 'Timer, climbs with notes, boards/gyms')}
+      ${toggleRow('Finger training', 'finger', 'After climbing; ticks 1 of the finger habit')}
+      ${toggleRow('Run', 'run', 'Its own timer, separate from the workout')}
+    </section>
+    <section class="card">
+      <div class="card-title"><h2>Exercises (in order)</h2></div>
+      ${p.exercises.map((id, i) => html`<div class="row" style="border-top:1px solid var(--line);padding-top:8px">
+        <span class="grow" style="font-weight:600">${store.data(id)?.name || 'Deleted exercise'}</span>
+        <button class="icon-btn sm" aria-label="Move up" onClick=${() => move(i, -1)}><${Icon} name="up" size=${15} /></button>
+        <button class="icon-btn sm" aria-label="Move down" onClick=${() => move(i, 1)}><${Icon} name="down" size=${15} /></button>
+        <button class="icon-btn sm" aria-label="Remove" onClick=${() => set({ exercises: p.exercises.filter((x) => x !== id) })}><${Icon} name="x" size=${15} /></button>
+      </div>`)}
+      <span class="tiny-label">Add from your exercises</span>
+      <div class="chips">${exs.filter((e) => !p.exercises.includes(e.id)).map((e) => html`<button class="chip" onClick=${() => set({ exercises: [...p.exercises, e.id] })}>+ ${e.data.name}</button>`)}</div>
+    </section>
+    <button class="btn block" onClick=${() => save()}>Save ${day.DAY_NAMES[dow]}</button>
+    <div class="stack"><span class="small muted">Also apply this plan to:</span><div class="chips">${day.DAY_SHORT.map((d, i) => i !== dow && html`<button class="chip" onClick=${() => save([i])}>${d}</button>`)}</div></div>
+  </div>`;
+}
+
+// ======================= Exercises =======================
+function ExerciseEditor({ id, onBack }) {
+  const ex = id ? store.data(id) : null;
+  const [e, setE] = useState(ex ? { ...ex } : { name: '', kind: 'weight', sets: 3, repMin: 8, repMax: 12, increment: 5 });
+  const set = (f) => setE({ ...e, ...f });
+  async function save() {
+    if (!e.name.trim()) return toast('Name the exercise');
+    await store.put('exercise', { ...e, name: e.name.trim(), sets: Number(e.sets) || 3, repMin: Number(e.repMin) || 1, repMax: Number(e.repMax) || 1, increment: Number(e.increment) || 0 }, { id: id || undefined });
+    toast('Saved');
+    onBack();
+  }
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title=${ex ? 'Edit exercise' : 'New exercise'} />
+    <section class="card">
+      <label class="field"><span>Name</span><input class="input" value=${e.name} onInput=${(ev) => set({ name: ev.target.value })} /></label>
+      <div class="field"><span>How it's logged</span><div class="chips">${Object.entries(EX_KINDS).map(([k, v]) => html`<button class=${'chip' + (e.kind === k ? ' on' : '')} onClick=${() => set({ kind: k })}>${v}</button>`)}</div></div>
+      <div class="grid2">
+        <label class="field"><span>Sets</span><input class="input" inputmode="numeric" value=${e.sets} onInput=${(ev) => set({ sets: ev.target.value })} /></label>
+        <label class="field"><span>Weight step (lb)</span><input class="input" inputmode="decimal" value=${e.increment} onInput=${(ev) => set({ increment: ev.target.value })} /></label>
+        <label class="field"><span>Rep range low</span><input class="input" inputmode="numeric" value=${e.repMin} onInput=${(ev) => set({ repMin: ev.target.value })} /></label>
+        <label class="field"><span>Rep range high</span><input class="input" inputmode="numeric" value=${e.repMax} onInput=${(ev) => set({ repMax: ev.target.value })} /></label>
+      </div>
+      <p class="small muted">Suggestions: hit the top of the rep range on every set and the app suggests adding one weight step next time; otherwise it suggests one more rep at the same weight.</p>
+      <button class="btn block" onClick=${save}>Save exercise</button>
+      ${ex && html`<button class="btn danger block" onClick=${async () => { if (confirm(`Delete ${e.name}? Logged sets stay in your history.`)) { await store.remove(id); onBack(); } }}>Delete exercise</button>`}
+    </section>
+  </div>`;
+}
+
+function ExerciseList({ go, onBack }) {
+  const exs = store.all('exercise').sort((a, b) => a.data.name.localeCompare(b.data.name));
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title="Exercises" right=${html`<button class="btn sm" onClick=${() => go({ page: 'exercise' })}>+ New</button>`} />
+    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${EX_KINDS[e.data.kind]} · ${e.data.sets} sets · ${e.data.repMin}–${e.data.repMax} reps</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`)}</section>
+  </div>`;
+}
+
+// ======================= Foods =======================
+function FoodList({ go, onBack }) {
+  const [q, setQ] = useState('');
+  const foods = D.searchFoods(q);
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title="Foods & presets" right=${html`<button class="btn sm" onClick=${() => go({ page: 'food' })}>+ New</button>`} />
+    <label class="search"><${Icon} name="search" size=${18} stroke="#A1A1AA" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search foods" /></label>
+    <section class="card" style="gap:0">
+      ${foods.map((f) => html`<button class="list-row" onClick=${() => go({ page: 'food', id: f.id })}><${Thumb} food=${f.data} /><span class="grow"><span style="display:block;font-weight:700">${f.data.name}</span><span class="small muted">${num(f.data.n?.calories)} kcal · ${num(f.data.n?.protein, 1)} g protein per ${fmtW(f.data.per)} g</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`)}
+      ${!foods.length && html`<p class="muted small">No foods yet. Add them here or from the Today tab.</p>`}
+    </section>
+  </div>`;
+}
+
+function FoodEditor({ id, onBack }) {
+  const f = id ? store.data(id) : null;
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title=${f ? 'Edit food' : 'New food'} />
+    <section class="card">
+      <${FoodForm} initial=${f || {}} onSave=${async (clean, { photo }) => { await saveFood(clean, photo, id || undefined); toast('Saved'); onBack(); }} />
+      ${f && html`<button class="btn danger block" onClick=${async () => { if (confirm(`Delete ${f.name}? Past logs keep their numbers.`)) { await store.remove(id); onBack(); } }}>Delete food</button>`}
+    </section>
+  </div>`;
+}
+
+// ======================= Boards & gyms =======================
+function Locations({ onBack }) {
+  const locs = store.all('location').sort((a, b) => a.data.name.localeCompare(b.data.name));
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState('board');
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title="Boards & gyms" />
+    <section class="card">
+      ${locs.map((l) => html`<div class="row" style="border-top:1px solid var(--line);padding-top:8px">
+        <input class="input grow" key=${l.data.name} defaultValue=${l.data.name} aria-label="Name" onChange=${(e) => e.target.value.trim() && store.put('location', { name: e.target.value.trim() }, { id: l.id })} />
+        <button class="chip" onClick=${() => store.put('location', { kind: l.data.kind === 'board' ? 'gym' : 'board' }, { id: l.id })}>${l.data.kind === 'board' ? 'System board' : 'Gym'}</button>
+        <button class="icon-btn sm" aria-label=${'Delete ' + l.data.name} onClick=${() => confirm(`Delete ${l.data.name}?`) && store.remove(l.id)}><${Icon} name="trash" size=${15} stroke="#FCA5A5" /></button>
+      </div>`)}
+      ${!locs.length && html`<p class="small muted">None yet.</p>`}
+      <span class="tiny-label">Add</span>
+      <input class="input" placeholder="Name" value=${name} onInput=${(e) => setName(e.target.value)} />
+      <div class="row"><div class="chips grow"><button class=${'chip' + (kind === 'board' ? ' on' : '')} onClick=${() => setKind('board')}>System board</button><button class=${'chip' + (kind === 'gym' ? ' on' : '')} onClick=${() => setKind('gym')}>Gym</button></div>
+      <button class="btn sm" onClick=${async () => { if (name.trim()) { await store.put('location', { name: name.trim(), kind }); setName(''); } }}>Add</button></div>
+    </section>
+  </div>`;
+}
+
+// ======================= Goals =======================
+function Goals({ onBack }) {
+  const [g, setG] = useState(store.setting('proteinGoal', [150, 150, 150, 150, 150, 150, 150]).map(String));
+  const [runs, setRuns] = useState(store.setting('runsPerWeek', [2, 3]).map(String));
+  const [grips, setGrips] = useState(store.setting('grips', ['Half crimp', 'Open hand']).join(', '));
+  const [perGrip, setPerGrip] = useState(String(store.setting('fingerSetsPerGrip', 3)));
+  async function save() {
+    await store.setSetting('proteinGoal', g.map((v) => Number(v) || 0));
+    await store.setSetting('runsPerWeek', runs.map((v) => Number(v) || 0));
+    await store.setSetting('grips', grips.split(',').map((s) => s.trim()).filter(Boolean));
+    await store.setSetting('fingerSetsPerGrip', Math.max(1, Number(perGrip) || 3));
+    toast('Goals saved');
+    onBack();
+  }
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title="Goals" />
+    <section class="card">
+      <div class="card-title"><h2>Protein goal (g)</h2><button class="btn ghost sm" onClick=${() => setG(g.map(() => g[0]))}>Same every day</button></div>
+      <div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">${day.DAY_SHORT.map((d, i) => html`<label class="field" style="gap:4px;align-items:center"><span>${d}</span><input class="num-input" inputmode="numeric" value=${g[i]} onInput=${(e) => { const n = [...g]; n[i] = e.target.value; setG(n); }} aria-label=${d + ' protein goal'} /></label>`)}</div>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Runs per week</h2>
+      <div class="row"><input class="num-input" style="width:70px" inputmode="numeric" value=${runs[0]} onInput=${(e) => setRuns([e.target.value, runs[1]])} aria-label="Minimum runs" /><span class="muted">to</span><input class="num-input" style="width:70px" inputmode="numeric" value=${runs[1]} onInput=${(e) => setRuns([runs[0], e.target.value])} aria-label="Maximum runs" /></div>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Finger training</h2>
+      <label class="field"><span>Grips, every session (comma separated)</span><input class="input" value=${grips} onInput=${(e) => setGrips(e.target.value)} /></label>
+      <label class="field"><span>Sets per hand, per grip</span><input class="input" inputmode="numeric" value=${perGrip} onInput=${(e) => setPerGrip(e.target.value)} /></label>
+    </section>
+    <button class="btn block" onClick=${save}>Save</button>
+  </div>`;
+}
+
+// ======================= Account =======================
+function Account({ onBack, onSignOut }) {
+  const s = auth.current() || {};
+  const [pw, setPw] = useState({ cur: '', next: '', again: '' });
+  const [busy, setBusy] = useState(false);
+  async function change() {
+    if (pw.next !== pw.again) return toast("The new passwords don't match");
+    if (pw.next.length < 6) return toast('Use at least 6 characters');
+    setBusy(true);
+    try {
+      await auth.changePassword(pw.cur, pw.next);
+      setPw({ cur: '', next: '', again: '' });
+      toast('Password changed. Other devices will ask you to sign in again.');
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title="Account" />
+    <section class="card">
+      <div class="between"><span class="muted">Signed in as</span><b>${s.username}</b></div>
+      <div class="between"><span class="muted">App version</span><span>${APP_VERSION}</span></div>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Change password</h2>
+      <input class="input" type="password" autocomplete="current-password" placeholder="Current password" value=${pw.cur} onInput=${(e) => setPw({ ...pw, cur: e.target.value })} aria-label="Current password" />
+      <input class="input" type="password" autocomplete="new-password" placeholder="New password" value=${pw.next} onInput=${(e) => setPw({ ...pw, next: e.target.value })} aria-label="New password" />
+      <input class="input" type="password" autocomplete="new-password" placeholder="New password again" value=${pw.again} onInput=${(e) => setPw({ ...pw, again: e.target.value })} aria-label="New password again" />
+      <button class="btn" disabled=${busy || !pw.cur || !pw.next} onClick=${change}>${busy ? 'Changing…' : 'Change password'}</button>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Sign out</h2>
+      <p class="small muted">Your data stays in your account. ${sync.state.pending ? `${sync.state.pending} change${sync.state.pending > 1 ? 's have' : ' has'} not synced yet, so sign out once you're back online.` : ''}</p>
+      <button class="btn ghost" onClick=${() => onSignOut(false)}>Sign out</button>
+      <button class="btn danger" onClick=${() => confirm('Sign out and remove your data from this device? Everything already synced stays in your account.') && onSignOut(true)}>Sign out and erase this device's copy</button>
+    </section>
+  </div>`;
+}
+
+// ======================= Data & sync =======================
+function DataPage({ onBack, syncState }) {
+  const [usda, setUsda] = useState(store.setting('usdaKey', ''));
+  function exportJson() {
+    const blob = new Blob([JSON.stringify({ app: 'lifelog', version: 1, exportedAt: new Date().toISOString(), records: store.everything(true).map(({ dirty, ...r }) => r) }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `lifelog-${day.today()}.json`;
+    a.click();
+  }
+  async function importJson(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const json = JSON.parse(await file.text());
+      if (!Array.isArray(json.records)) throw new Error('Not a LifeLog export');
+      if (!confirm(`Import ${json.records.length} records? Matching records are replaced.`)) return;
+      await store.importAll(json.records);
+      toast('Imported');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+  const st = syncState || {};
+  const label = { ok: 'Synced', syncing: 'Syncing…', error: 'Error', offline: 'Offline', idle: 'Waiting', signedout: 'Signed out' }[st.status] || 'Waiting';
+  return html`<div class="view">
+    <${Back} onBack=${onBack} title="Data & sync" />
+    <section class="card">
+      <div class="card-title"><h2>Sync</h2><span class="small" style=${`color:${st.status === 'ok' ? '#34D399' : st.status === 'error' ? '#FCA5A5' : '#A1A1AA'}`}>${label}</span></div>
+      ${st.error && html`<p class="small" style="color:#FCA5A5">${st.error}</p>`}
+      <p class="small muted">Everything saves on this device first and works offline, then syncs to your account whenever you're online. ${st.pending ? `${st.pending} change${st.pending > 1 ? 's' : ''} waiting to sync.` : 'Nothing waiting.'}${st.lastSync ? ` Last synced ${new Date(st.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
+      <button class="btn soft" onClick=${() => sync.syncNow()}>Sync now</button>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">USDA food lookup</h2>
+      <p class="small muted">Works out of the box with a shared demo key that has a low hourly limit. A free personal key from api.data.gov removes the limit.</p>
+      <input class="input" value=${usda} onInput=${(e) => setUsda(e.target.value)} onChange=${() => store.setSetting('usdaKey', usda.trim())} placeholder="Optional API key" />
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Backup</h2>
+      <button class="btn ghost" onClick=${exportJson}><${Icon} name="download" size=${16} /> Export everything (JSON)</button>
+      <label class="btn ghost">Import a backup<input type="file" accept="application/json,.json" class="hidden" onChange=${importJson} /></label>
+      <p class="small muted">${store.everything().length} records on this device.</p>
+    </section>
+  </div>`;
+}
+
+// ======================= Edit home =======================
+function Home({ go, syncState }) {
+  const [wd, setWd] = useState(day.weekday(day.today()));
+  const habits = store.all('habit').filter((h) => !h.data.archived && (h.data.days || []).includes(wd)).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
+  const sched = store.setting('schedule', {});
+  async function move(i, d) {
+    const j = i + d;
+    if (j < 0 || j >= habits.length) return;
+    const a = habits[i];
+    const b = habits[j];
+    const oa = a.data.order ?? i;
+    const ob = b.data.order ?? j;
+    await store.put('habit', { order: ob === oa ? oa + d : ob }, { id: a.id });
+    await store.put('habit', { order: oa }, { id: b.id });
+  }
+  const locs = store.all('location').map((l) => l.data.name);
+  const navRow = (icon, bg, stroke, title, sub, page) => html`<button class="nav-row" onClick=${() => go({ page })}><span class="ico-tile" style=${`background:${bg}`}><${Icon} name=${icon} size=${18} stroke=${stroke} /></span><span class="grow"><span class="t" style="display:block">${title}</span><span class="small muted">${sub}</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`;
+  const goals = store.setting('proteinGoal', [150]);
+  const sameGoal = goals.every((x) => x === goals[0]);
+  return html`<div class="view">
+    <div class="head"><h1>Edit</h1><span class="small muted">Changes keep your history</span></div>
+    <section class="card">
+      <div class="card-title"><h2>Habits</h2><button class="btn sm" onClick=${() => go({ page: 'habit', weekday: wd })}>+ Add habit</button></div>
+      <div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">${day.DAY_SHORT.map((d, i) => html`<button class=${'chip' + (i === wd ? ' on' : '')} style="justify-content:center;padding:0;height:38px;border-radius:12px" aria-pressed=${i === wd} onClick=${() => setWd(i)}>${d[0]}</button>`)}</div>
+      <span class="small muted">${day.DAY_NAMES[wd]} list · tap a habit to change its name, icon, colour, type or days</span>
+      <div>${habits.map((h, i) => html`<div class="row" style="padding:8px 0;border-top:1px solid #26262C">
+        <button class="row grow" style="background:none;border:0;padding:0;color:inherit;text-align:left" onClick=${() => go({ page: 'habit', id: h.id })}>
+          <span class="ico-tile" style=${`background:${h.data.color}`}><${Icon} name=${h.data.icon} size=${18} stroke="#fff" /></span>
+          <span class="grow" style="font-size:14px;font-weight:700">${h.data.name}</span>
+          <span class="pill" style="background:#24242B;color:var(--text2);font-size:11px;flex-shrink:0">${habitType(h.data)}</span>
+        </button>
+        <button class="icon-btn sm" aria-label="Move up" onClick=${() => move(i, -1)}><${Icon} name="up" size=${14} /></button>
+        <button class="icon-btn sm" aria-label="Move down" onClick=${() => move(i, 1)}><${Icon} name="down" size=${14} /></button>
+      </div>`)}</div>
+      ${!habits.length && html`<p class="small muted">No habits on ${day.DAY_NAMES[wd]}.</p>`}
+    </section>
+    <section class="card" style="gap:4px">
+      <div class="card-title" style="padding-bottom:8px"><h2>Weekly schedule</h2><span class="small muted">Tap a day to edit</span></div>
+      ${day.DAY_SHORT.map((d, i) => {
+        const p = sched[i] || { name: 'Rest Day' };
+        const extras = [p.climb && 'climb', p.finger && 'fingers', p.run && 'run'].filter(Boolean).join(' + ');
+        return html`<button class="list-row" style="padding:9px 0" onClick=${() => go({ page: 'schedule', dow: i })}><span class="muted" style="width:36px;font-size:13px;font-weight:700">${d}</span><span class="grow" style="font-weight:600;font-size:14px">${p.name}${extras ? ` · ${extras}` : ''}</span><${Icon} name="right" size=${14} stroke="#71717A" /></button>`;
+      })}
+    </section>
+    <div class="stack">
+      ${navRow('workout', 'rgba(52,211,153,0.18)', '#34D399', 'Exercises', `${store.all('exercise').length} exercises · sets, rep ranges, weight steps`, 'exercises')}
+      ${navRow('food', 'rgba(255,122,69,0.18)', '#FF7A45', 'Foods & presets', `${store.all('food').length} saved foods · photos · USDA lookup`, 'foods')}
+      ${navRow('climb', 'rgba(192,132,252,0.18)', '#C084FC', 'Boards & gyms', locs.length ? locs.join(' · ') : 'Add the places you climb', 'locations')}
+      ${navRow('target', 'rgba(77,163,255,0.18)', '#4DA3FF', 'Goals', `Protein ${sameGoal ? goals[0] + ' g every day' : 'varies by day'} · runs · finger training`, 'goals')}
+      ${navRow('cloud', 'rgba(161,161,170,0.18)', '#E4E4E7', 'Data & sync', syncState?.status === 'error' ? 'Sync error, tap to see' : 'Sync status · USDA key · backup', 'data')}
+      ${navRow('heart', 'rgba(244,114,182,0.18)', '#F472B6', 'Account', `${auth.current()?.username || ''} · password · sign out`, 'account')}
+    </div>
+  </div>`;
+}
+
+export function EditView({ syncState, onSignOut }) {
+  const [stack, setStack] = useState([{ page: 'home' }]);
+  const cur = stack[stack.length - 1];
+  const go = (p) => {
+    setStack([...stack, p]);
+    window.scrollTo(0, 0);
+  };
+  const back = () => setStack(stack.length > 1 ? stack.slice(0, -1) : stack);
+  switch (cur.page) {
+    case 'habit': return html`<${HabitEditor} key=${cur.id || 'new'} id=${cur.id} weekday=${cur.weekday ?? day.weekday(day.today())} onBack=${back} />`;
+    case 'schedule': return html`<${ScheduleEditor} key=${cur.dow} dow=${cur.dow} onBack=${back} />`;
+    case 'exercises': return html`<${ExerciseList} go=${go} onBack=${back} />`;
+    case 'exercise': return html`<${ExerciseEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
+    case 'foods': return html`<${FoodList} go=${go} onBack=${back} />`;
+    case 'food': return html`<${FoodEditor} key=${cur.id || 'new'} id=${cur.id} onBack=${back} />`;
+    case 'locations': return html`<${Locations} onBack=${back} />`;
+    case 'goals': return html`<${Goals} onBack=${back} />`;
+    case 'data': return html`<${DataPage} onBack=${back} syncState=${syncState} />`;
+    case 'account': return html`<${Account} onBack=${back} onSignOut=${onSignOut} />`;
+    default: return html`<${Home} go=${go} syncState=${syncState} />`;
+  }
+}
