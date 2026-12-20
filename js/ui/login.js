@@ -36,7 +36,7 @@ export function LoginView({ onSignedIn, notice }) {
 
   return html`<div class="view anim-fade" style="max-width:420px;margin:0 auto;padding-top:calc(var(--safe-top) + 56px)">
     <div class="stack" style="align-items:center;gap:10px;margin-bottom:8px">
-      <img src="icons/icon-192.png" alt="" width="84" height="84" style="border-radius:20px;box-shadow:0 12px 30px rgba(48,209,88,0.18);animation:pop .6s var(--spring)" />
+      <img src="icons/icon-192.png" alt="" width="84" height="84" style="border-radius:20px;box-shadow:0 12px 30px color-mix(in srgb, var(--green) 18%, transparent);animation:pop .6s var(--spring)" />
       <h1 style="font-size:34px;font-weight:700">LifeLog</h1>
       <p class="muted small">${mode === 'in' ? 'Sign in to your account' : 'Create your account'}</p>
     </div>
@@ -48,7 +48,7 @@ export function LoginView({ onSignedIn, notice }) {
         <label class="field"><span>Password again</span><input class="input" type="password" autocomplete="new-password" value=${f.confirm} onInput=${set('confirm')} required /></label>
         <label class="field"><span>Invite code</span><input class="input" autocapitalize="none" autocorrect="off" value=${f.invite} onInput=${set('invite')} required /></label>
         <p class="small muted">Ask the owner for the invite code. Usernames are 3–30 letters or numbers; passwords need at least 6 characters.</p>`}
-      ${err && html`<p class="small anim-fade" style="color:#FF8A80" role="alert">${err}</p>`}
+      ${err && html`<p class="small anim-fade" style="color:var(--red-text)" role="alert">${err}</p>`}
       <button class="btn block" type="submit" disabled=${busy}>${busy ? 'One moment…' : mode === 'in' ? 'Sign in' : 'Create account'}</button>
     </form>
     <button class="btn sm" style="background:transparent;color:var(--faint);align-self:center" onClick=${() => setAdv(!adv)}>${adv ? 'Hide' : 'Server settings'}</button>
@@ -75,7 +75,7 @@ export function WelcomeView({ username, onDone }) {
       <span class="grow"><span class="t" style="display:block">My routine</span><span class="small muted">Your push / pull / legs plan, climbing and finger training, runs, and habits</span></span>
     </button>`}
     <button class="nav-row" disabled=${busy} onClick=${() => { haptic('success'); pick(false); }} style="padding:18px">
-      <span class="ico-tile lg" style="background:#3A3A3C"><${Icon} name="plus" size=${22} stroke="#fff" /></span>
+      <span class="ico-tile lg" style="background:var(--card3)"><${Icon} name="plus" size=${22} stroke="var(--text)" /></span>
       <span class="grow"><span class="t" style="display:block">${owner ? 'Start empty' : 'Get started'}</span><span class="small muted">Add your own habits, exercises and weekly schedule</span></span>
     </button>
   </div>`;

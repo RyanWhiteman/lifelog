@@ -3,36 +3,81 @@
 import * as store from './core/store.js';
 import * as day from './core/day.js';
 import { USDA_KEY } from './config.js';
+import { factsFor } from './foodfacts.js';
 
 // ======================= Nutrition =======================
+// group: where the nutrient sits in the drill-down (macro › carbs/fat parts › minerals, vitamins).
+// dv: FDA Daily Value for adults (a target, or a ceiling when limit is true).
 export const NUTRIENTS = [
-  { key: 'calories', label: 'Calories', unit: 'kcal', usda: [1008, 2047, 2048] },
-  { key: 'protein', label: 'Protein', unit: 'g', usda: [1003] },
-  { key: 'carbs', label: 'Carbs', unit: 'g', usda: [1005] },
-  { key: 'fat', label: 'Fat', unit: 'g', usda: [1004] },
-  { key: 'fiber', label: 'Fiber', unit: 'g', usda: [1079] },
-  { key: 'sugar', label: 'Sugar', unit: 'g', usda: [2000, 1063] },
-  { key: 'addedSugar', label: 'Added sugar', unit: 'g', usda: [1235] },
-  { key: 'satFat', label: 'Saturated fat', unit: 'g', usda: [1258] },
-  { key: 'transFat', label: 'Trans fat', unit: 'g', usda: [1257] },
-  { key: 'cholesterol', label: 'Cholesterol', unit: 'mg', usda: [1253] },
-  { key: 'sodium', label: 'Sodium', unit: 'mg', usda: [1093] },
-  { key: 'potassium', label: 'Potassium', unit: 'mg', usda: [1092] },
-  { key: 'calcium', label: 'Calcium', unit: 'mg', usda: [1087] },
-  { key: 'iron', label: 'Iron', unit: 'mg', usda: [1089] },
-  { key: 'magnesium', label: 'Magnesium', unit: 'mg', usda: [1090] },
-  { key: 'vitaminC', label: 'Vitamin C', unit: 'mg', usda: [1162] },
-  { key: 'vitaminD', label: 'Vitamin D', unit: 'mcg', usda: [1114] },
+  { key: 'calories', label: 'Calories', unit: 'kcal', usda: [1008, 2047, 2048], group: 'macro', color: '#FF375F' },
+  { key: 'protein', label: 'Protein', unit: 'g', usda: [1003], group: 'macro', color: '#FF9F0A' },
+  { key: 'carbs', label: 'Carbs', unit: 'g', usda: [1005], group: 'macro', color: '#0A84FF' },
+  { key: 'fat', label: 'Fat', unit: 'g', usda: [1004], group: 'macro', color: '#BF5AF2' },
+  { key: 'fiber', label: 'Fiber', unit: 'g', usda: [1079], group: 'carbs', dv: 28 },
+  { key: 'sugar', label: 'Sugar', unit: 'g', usda: [2000, 1063], group: 'carbs' },
+  { key: 'addedSugar', label: 'Added sugar', unit: 'g', usda: [1235], group: 'carbs', dv: 50, limit: true },
+  { key: 'satFat', label: 'Saturated fat', unit: 'g', usda: [1258], group: 'fat', dv: 20, limit: true },
+  { key: 'transFat', label: 'Trans fat', unit: 'g', usda: [1257], group: 'fat' },
+  { key: 'cholesterol', label: 'Cholesterol', unit: 'mg', usda: [1253], group: 'fat', dv: 300, limit: true },
+  { key: 'sodium', label: 'Sodium', unit: 'mg', usda: [1093], group: 'mineral', dv: 2300, limit: true },
+  { key: 'potassium', label: 'Potassium', unit: 'mg', usda: [1092], group: 'mineral', dv: 4700 },
+  { key: 'calcium', label: 'Calcium', unit: 'mg', usda: [1087], group: 'mineral', dv: 1300 },
+  { key: 'iron', label: 'Iron', unit: 'mg', usda: [1089], group: 'mineral', dv: 18 },
+  { key: 'magnesium', label: 'Magnesium', unit: 'mg', usda: [1090], group: 'mineral', dv: 420 },
+  { key: 'vitaminC', label: 'Vitamin C', unit: 'mg', usda: [1162], group: 'vitamin', dv: 90 },
+  { key: 'vitaminD', label: 'Vitamin D', unit: 'mcg', usda: [1114], group: 'vitamin', dv: 20 },
+  // added in 3.0
+  { key: 'monoFat', label: 'Monounsaturated fat', unit: 'g', usda: [1292], group: 'fat' },
+  { key: 'polyFat', label: 'Polyunsaturated fat', unit: 'g', usda: [1293], group: 'fat' },
+  { key: 'zinc', label: 'Zinc', unit: 'mg', usda: [1095], group: 'mineral', dv: 11 },
+  { key: 'phosphorus', label: 'Phosphorus', unit: 'mg', usda: [1091], group: 'mineral', dv: 1250 },
+  { key: 'selenium', label: 'Selenium', unit: 'mcg', usda: [1103], group: 'mineral', dv: 55 },
+  { key: 'vitaminA', label: 'Vitamin A', unit: 'mcg', usda: [1106], group: 'vitamin', dv: 900 },
+  { key: 'vitaminE', label: 'Vitamin E', unit: 'mg', usda: [1109], group: 'vitamin', dv: 15 },
+  { key: 'vitaminK', label: 'Vitamin K', unit: 'mcg', usda: [1185], group: 'vitamin', dv: 120 },
+  { key: 'thiamin', label: 'Thiamin (B1)', unit: 'mg', usda: [1165], group: 'vitamin', dv: 1.2 },
+  { key: 'riboflavin', label: 'Riboflavin (B2)', unit: 'mg', usda: [1166], group: 'vitamin', dv: 1.3 },
+  { key: 'niacin', label: 'Niacin (B3)', unit: 'mg', usda: [1167], group: 'vitamin', dv: 16 },
+  { key: 'vitaminB6', label: 'Vitamin B6', unit: 'mg', usda: [1175], group: 'vitamin', dv: 1.7 },
+  { key: 'folate', label: 'Folate', unit: 'mcg', usda: [1190, 1177], group: 'vitamin', dv: 400 },
+  { key: 'vitaminB12', label: 'Vitamin B12', unit: 'mcg', usda: [1178], group: 'vitamin', dv: 2.4 },
 ];
+export const nutrient = (key) => NUTRIENTS.find((n) => n.key === key);
+export const nutrientsIn = (group) => NUTRIENTS.filter((n) => n.group === group);
+const dpOf = (def) => (def.unit === 'kcal' ? 0 : def.dv && def.dv < 5 ? 2 : 1);
+
+// Everything known about a food: what you typed wins; researched facts (js/foodfacts.js) fill
+// the rest, scaled to the amount your label is for.
+export function effectiveN(food) {
+  const own = food?.n || {};
+  const facts = factsFor(food?.name);
+  if (!facts) return own;
+  // facts are either for `per` grams, or (perServing) for one serving that weighs servingGrams
+  const factsGrams = facts.perServing ? Number(facts.servingGrams) || null : Number(facts.per) || 100;
+  let scale = null;
+  if (food.gramsUnknown) scale = facts.perServing ? 1 : facts.servingGrams ? Number(facts.servingGrams) / factsGrams : null;
+  else if (factsGrams) scale = (Number(food.per) || 100) / factsGrams;
+  if (scale == null) return own;
+  const out = {};
+  for (const [k, v] of Object.entries(facts.n || {})) if (Number.isFinite(Number(v))) out[k] = Number(v) * scale;
+  for (const [k, v] of Object.entries(own)) if (v !== '' && Number.isFinite(Number(v))) out[k] = Number(v);
+  return out;
+}
+
+// True while a saved food still only has the basics (waiting for research).
+export function foodNeedsResearch(food) {
+  return Object.keys(effectiveN(food)).length < 10;
+}
 
 // A food preset stores the label as written: nutrients for `per` grams (any amount).
 export function nutrientsFor(food, grams) {
   const per = Number(food.per) || 100;
   const f = grams / per;
+  const src = effectiveN(food);
   const out = {};
   for (const n of NUTRIENTS) {
-    const v = Number(food.n?.[n.key]);
-    if (Number.isFinite(v)) out[n.key] = round(v * f, n.unit === 'kcal' ? 0 : 1);
+    const v = Number(src[n.key]);
+    if (src[n.key] != null && src[n.key] !== '' && Number.isFinite(v)) out[n.key] = round(v * f, dpOf(n));
   }
   return out;
 }
@@ -42,12 +87,88 @@ export function round(v, dp = 1) {
   return Math.round(v * m) / m;
 }
 
+// Nutrients of one food-log entry. Calories, protein and whatever was known when you logged it
+// stay frozen; nutrients learned later (research, or you filling in the preset) are added from
+// the saved food, so past days gain vitamins without re-logging anything.
+export function logNutrients(l) {
+  const n = { ...(l.n || {}) };
+  const add = (food, portion) => {
+    if (!food || !(portion > 0)) return;
+    const e = effectiveN(food);
+    for (const def of NUTRIENTS) {
+      if (def.key in (l.n || {})) continue;
+      const v = Number(e[def.key]);
+      if (e[def.key] != null && Number.isFinite(v)) n[def.key] = (n[def.key] || 0) + v * portion;
+    }
+  };
+  if (l.items?.length) {
+    for (const it of l.items) {
+      const food = it.foodId ? store.data(it.foodId) : null;
+      if (food) add(food, (Number(it.grams) || 0) / (Number(food.per) || 100));
+    }
+  } else if (l.foodId) {
+    const food = store.data(l.foodId);
+    if (food) add(food, l.portion != null ? Number(l.portion) : (Number(l.grams) || 0) / (Number(food.per) || 100));
+  }
+  return n;
+}
+
+let totalsCache = { ver: -1, map: new Map() };
 export function dayTotals(date) {
+  const ver = store.version();
+  if (totalsCache.ver !== ver) totalsCache = { ver, map: new Map() };
+  const hit = totalsCache.map.get(date);
+  if (hit) return hit;
   const t = {};
   for (const r of store.onDate('foodlog', date)) {
-    for (const [k, v] of Object.entries(r.data.n || {})) t[k] = (t[k] || 0) + Number(v || 0);
+    for (const [k, v] of Object.entries(logNutrients(r.data))) t[k] = (t[k] || 0) + Number(v || 0);
   }
+  totalsCache.map.set(date, t);
   return t;
+}
+
+// One value per logged day for a nutrient, plus how much of what you ate has data for it.
+export function nutrientDays(key, from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = day.addDays(d, 1)) {
+    const logs = store.onDate('foodlog', d);
+    if (!logs.length) continue;
+    const t = dayTotals(d);
+    out.push({ date: d, value: round(t[key] || 0, 2) });
+  }
+  return out;
+}
+
+export function nutrientCoverage(key, from, to) {
+  let known = 0;
+  let total = 0;
+  for (const r of store.between('foodlog', from, to)) {
+    const n = logNutrients(r.data);
+    const kcal = Number(n.calories) || 0;
+    total += kcal;
+    if (key in n) known += kcal;
+  }
+  return total ? known / total : null;
+}
+
+export function topSources(key, from, to, limit = 6) {
+  const m = new Map();
+  for (const r of store.between('foodlog', from, to)) {
+    const l = r.data;
+    const parts = [];
+    if (l.items?.length && !(key in (l.n || {}))) {
+      for (const it of l.items) {
+        const food = it.foodId ? store.data(it.foodId) : null;
+        const v = food ? Number(effectiveN(food)[key]) * ((Number(it.grams) || 0) / (Number(food.per) || 100)) : NaN;
+        if (Number.isFinite(v)) parts.push([it.name, v]);
+      }
+    } else {
+      const v = Number(logNutrients(l)[key]);
+      if (Number.isFinite(v)) parts.push([l.name || 'Quick add', v]);
+    }
+    for (const [name, v] of parts) m.set(name, (m.get(name) || 0) + v);
+  }
+  return [...m.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, value]) => ({ name, value }));
 }
 
 export function proteinGoal(date) {
@@ -107,6 +228,11 @@ const OFF_MAP = [
   ['transFat', 'trans-fat_100g', 1], ['cholesterol', 'cholesterol_100g', 1000], ['sodium', 'sodium_100g', 1000],
   ['potassium', 'potassium_100g', 1000], ['calcium', 'calcium_100g', 1000], ['iron', 'iron_100g', 1000],
   ['magnesium', 'magnesium_100g', 1000], ['vitaminC', 'vitamin-c_100g', 1000], ['vitaminD', 'vitamin-d_100g', 1e6],
+  ['monoFat', 'monounsaturated-fat_100g', 1], ['polyFat', 'polyunsaturated-fat_100g', 1], ['zinc', 'zinc_100g', 1000],
+  ['phosphorus', 'phosphorus_100g', 1000], ['selenium', 'selenium_100g', 1e6], ['vitaminA', 'vitamin-a_100g', 1e6],
+  ['vitaminE', 'vitamin-e_100g', 1000], ['vitaminK', 'vitamin-k_100g', 1e6], ['thiamin', 'vitamin-b1_100g', 1000],
+  ['riboflavin', 'vitamin-b2_100g', 1000], ['niacin', 'vitamin-pp_100g', 1000], ['vitaminB6', 'vitamin-b6_100g', 1000],
+  ['folate', 'vitamin-b9_100g', 1e6], ['vitaminB12', 'vitamin-b12_100g', 1e6],
 ];
 async function offOnly(query) {
   const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=12&fields=product_name,brands,nutriments`;
@@ -467,7 +593,7 @@ export function mealTotals(items) {
     const g = Number(it.grams) || 0;
     grams += g;
     const part = food ? nutrientsFor(food, g) : it.n || {};
-    for (const [k, v] of Object.entries(part)) n[k] = round((n[k] || 0) + Number(v || 0), k === 'calories' ? 0 : 1);
+    for (const [k, v] of Object.entries(part)) n[k] = round((n[k] || 0) + Number(v || 0), k === 'calories' ? 0 : 2);
   }
   return { n, grams };
 }

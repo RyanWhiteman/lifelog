@@ -5,7 +5,7 @@ import * as auth from '../core/auth.js';
 import { APP_VERSION } from '../config.js';
 import * as day from '../core/day.js';
 import * as D from '../domain.js';
-import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num, Page, BackButton, Toggle, haptic, habitColor, hapticsOn, Segmented } from './common.js';
+import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num, Page, BackButton, Toggle, haptic, habitColor, hapticsOn, Segmented, Ring, themePref, setTheme } from './common.js';
 import { FoodForm, saveFood, Thumb, MealForm, saveMeal, MealThumb } from './today.js';
 import { musclesFor } from '../muscles.js';
 import { MuscleList } from './workout.js';
@@ -53,16 +53,17 @@ function HabitEditor({ id, weekday, onBack }) {
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title=${existing ? 'Edit habit' : 'New habit'} />
     <section class="card">
-      <div class="habit" style=${`background:${h.color}`}>
-        <span class="hicon"><${Icon} name=${h.icon} size=${22} stroke="#fff" /></span>
-        <div class="grow"><div class="hname">${h.name || 'Habit name'}</div></div>
-      </div>
+      <div class="habits" style="box-shadow:none;background:var(--card2)"><div class="hrow" style=${`--hcol:${habitColor(h.color)}`}>
+        <span class="hglyph"><${Icon} name=${h.icon} size=${21} stroke="#fff" width=${2.1} /></span>
+        <div class="grow"><div class="hname">${h.name || 'Habit name'}</div><div class="hsub">${h.kind === 'count' ? `0 of ${h.target || 2}` : h.kind === 'auto' ? 'Fills in by itself' : 'To do'}</div></div>
+        <span class="hring"><${Ring} value=${0.66} size=${48} width=${5} color=${habitColor(h.color)} /></span>
+      </div></div>
       <label class="field"><span>Name</span><input class="input" autofocus=${!existing} value=${h.name} onInput=${(e) => onName(e.target.value)} placeholder="e.g. Stretch 10 min" /></label>
       <div class="field"><span>Icon ${h.iconAuto !== false && !existing ? '(picked from the name)' : ''}</span>
         <button class="btn ghost sm" style="align-self:flex-start" onClick=${() => setPickIcon(!pickIcon)}>${pickIcon ? 'Done' : 'Choose icon'}</button>
-        ${pickIcon && html`<div class="chips">${Object.keys(ICONS).filter((k) => !['check', 'plus', 'minus', 'x', 'search', 'right', 'down', 'up', 'left', 'grip', 'info', 'download', 'trash', 'camera', 'calendar', 'cloud', 'stats', 'today'].includes(k)).map((k) => html`<button class=${'icon-btn' + (h.icon === k ? '' : '')} style=${h.icon === k ? `background:${h.color}` : ''} aria-label=${k} onClick=${() => set({ icon: k, iconAuto: false })}><${Icon} name=${k} size=${20} /></button>`)}</div>`}
+        ${pickIcon && html`<div class="chips">${Object.keys(ICONS).filter((k) => !['check', 'plus', 'minus', 'x', 'search', 'right', 'down', 'up', 'left', 'grip', 'info', 'download', 'trash', 'camera', 'calendar', 'cloud', 'stats', 'today'].includes(k)).map((k) => html`<button class=${'icon-btn' + (h.icon === k ? '' : '')} style=${h.icon === k ? `background:${habitColor(h.color)};color:#fff` : ''} aria-label=${k} onClick=${() => { haptic('select'); set({ icon: k, iconAuto: false }); }}><${Icon} name=${k} size=${20} /></button>`)}</div>`}
       </div>
-      <div class="field"><span>Colour</span><div class="chips">${COLORS.map((c) => html`<button aria-label=${'Colour ' + c} onClick=${() => set({ color: c })} style=${`width:36px;height:36px;border-radius:18px;border:${h.color === c ? '3px solid #fff' : '0'};background:${c}`}></button>`)}</div></div>
+      <div class="field"><span>Colour</span><div class="chips">${COLORS.map((c) => html`<button aria-label=${'Colour ' + c} onClick=${() => { haptic('select'); set({ color: c }); }} style=${`width:36px;height:36px;border-radius:18px;border:0;box-shadow:${habitColor(h.color) === c ? `0 0 0 3px var(--card), 0 0 0 5.5px ${c}` : 'none'};background:${c}`}></button>`)}</div></div>
       <div class="field"><span>Type</span><div class="chips">
         ${['single', 'count'].map((k) => html`<button class=${'chip' + (h.kind === k ? ' on' : '')} onClick=${() => set({ kind: k })}>${KIND_LABEL[k]}</button>`)}
         <button class=${'chip' + (h.kind === 'auto' && h.auto === 'protein' ? ' on' : '')} onClick=${() => set({ kind: 'auto', auto: 'protein' })}>Auto · protein goal</button>
@@ -177,7 +178,7 @@ function ExerciseList({ go, onBack }) {
   const exs = store.all('exercise').sort((a, b) => a.data.name.localeCompare(b.data.name));
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Exercises" right=${html`<button class="btn sm" onClick=${() => go({ page: 'exercise' })}>+ New</button>`} />
-    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || {}).label} · ${EX_KINDS[e.data.kind]} · ${e.data.sets} × ${e.data.repMin}–${e.data.repMax}${e.data.custom ? ' · added by you' : ''}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}</section>
+    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || {}).label} · ${EX_KINDS[e.data.kind]} · ${e.data.sets} × ${e.data.repMin}–${e.data.repMax}${e.data.custom ? ' · added by you' : ''}</span></span><${Icon} name="right" size=${16} stroke="var(--faint)" /></button>`)}</section>
   </div>`;
 }
 
@@ -192,16 +193,17 @@ function FoodList({ go, onBack }) {
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Foods & presets" right=${html`<button class="btn sm" onClick=${() => go({ page: tab === 'meals' ? 'meal' : 'food' })}>+ New</button>`} />
     <${Segmented} options=${[{ value: 'foods', label: `Foods · ${store.all('food').length}` }, { value: 'meals', label: `Meals · ${store.all('meal').length}` }]} value=${tab} onChange=${setTab} label="Foods or meals" />
-    <label class="search"><${Icon} name="search" size=${18} stroke="#A1A1AA" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search" aria-label=${tab === 'meals' ? 'Search meals' : 'Search foods'} /></label>
+    <label class="search"><${Icon} name="search" size=${18} stroke="var(--muted)" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search" aria-label=${tab === 'meals' ? 'Search meals' : 'Search foods'} /></label>
     ${tab === 'meals'
       ? html`<section class="card" style="gap:0">
-          ${meals.map((m) => html`<button class="list-row" onClick=${() => go({ page: 'meal', id: m.id })}><${MealThumb} meal=${m.data} /><span class="grow" style="min-width:0"><span style="display:block;font-weight:700">${m.data.name}</span><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.data.ingredients || ''}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
+          ${meals.map((m) => html`<button class="list-row" onClick=${() => go({ page: 'meal', id: m.id })}><${MealThumb} meal=${m.data} /><span class="grow" style="min-width:0"><span style="display:block;font-weight:700">${m.data.name}</span><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.data.ingredients || ''}</span></span><${Icon} name="right" size=${16} stroke="var(--faint)" /></button>`)}
           ${!meals.length && html`<p class="muted small">No meals yet. A meal is a name plus ingredients from your foods; the totals are worked out for you. Make one with + New or from Add food on the Today tab.</p>`}
         </section>`
       : html`<section class="card" style="gap:0">
-      ${foods.map((f) => html`<button class="list-row" onClick=${() => go({ page: 'food', id: f.id })}><${Thumb} food=${f.data} /><span class="grow"><span style="display:block;font-weight:700">${f.data.name}</span><span class="small muted">${num(f.data.n?.calories)} kcal · ${num(f.data.n?.protein, 1)} g protein per ${fmtW(f.data.per)} g</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
+      ${foods.map((f) => html`<button class="list-row" onClick=${() => go({ page: 'food', id: f.id })}><${Thumb} food=${f.data} /><span class="grow"><span style="display:block;font-weight:700">${f.data.name}</span><span class="small muted">${num(f.data.n?.calories)} kcal · ${num(f.data.n?.protein, 1)} g protein ${f.data.gramsUnknown ? 'a serving' : `per ${fmtW(f.data.per)} g`}</span></span>${D.foodNeedsResearch(f.data) && html`<span class="badge-soft">Basics only</span>`}<${Icon} name="right" size=${16} stroke="var(--faint)" /></button>`)}
       ${!foods.length && html`<p class="muted small">No foods yet. Add them here or from the Today tab.</p>`}
-    </section>`}
+    </section>
+    ${foods.some((f) => D.foodNeedsResearch(f.data)) && html`<p class="group-foot">“Basics only” foods have calories and protein. They're listed in your sheet (food tab, needsReview) so their carbs, fats, vitamins and minerals can be researched and added in a later update.</p>`}`}
   </div>`;
 }
 
@@ -238,7 +240,7 @@ function Locations({ onBack }) {
       ${locs.map((l) => html`<div class="row" style="border-top:1px solid var(--line);padding-top:8px">
         <input class="input grow" key=${l.data.name} defaultValue=${l.data.name} aria-label="Name" onChange=${(e) => e.target.value.trim() && store.put('location', { name: e.target.value.trim() }, { id: l.id })} />
         <button class="chip" onClick=${() => store.put('location', { kind: l.data.kind === 'board' ? 'gym' : 'board' }, { id: l.id })}>${l.data.kind === 'board' ? 'System board' : 'Gym'}</button>
-        <button class="icon-btn sm" aria-label=${'Delete ' + l.data.name} onClick=${() => confirm(`Delete ${l.data.name}?`) && store.remove(l.id)}><${Icon} name="trash" size=${15} stroke="#FCA5A5" /></button>
+        <button class="icon-btn sm" aria-label=${'Delete ' + l.data.name} onClick=${() => confirm(`Delete ${l.data.name}?`) && store.remove(l.id)}><${Icon} name="trash" size=${15} stroke="var(--red-text)" /></button>
       </div>`)}
       ${!locs.length && html`<p class="small muted">None yet.</p>`}
       <span class="tiny-label">Add</span>
@@ -286,6 +288,7 @@ function Goals({ onBack }) {
 function Account({ onBack, onSignOut }) {
   const s = auth.current() || {};
   const [vib, setVib] = useState(hapticsOn());
+  const [theme, setThemeState] = useState(themePref());
   const [pw, setPw] = useState({ cur: '', next: '', again: '' });
   const [busy, setBusy] = useState(false);
   async function change() {
@@ -307,7 +310,12 @@ function Account({ onBack, onSignOut }) {
     <section class="card">
       <div class="between"><span class="muted">Signed in as</span><b>${s.username}</b></div>
       <div class="between"><span class="muted">App version</span><span>${APP_VERSION}</span></div>
-      <div class="between"><span>Vibrations</span><${Toggle} on=${vib} label="Vibrations" onChange=${(v) => { localStorage.setItem('lifelog.haptics', v ? 'on' : 'off'); setVib(v); if (v) haptic('success'); }} /></div>
+    </section>
+    <section class="card">
+      <h2 style="font-size:17px;font-weight:700">Appearance</h2>
+      <${Segmented} label="Appearance" value=${theme} onChange=${(v) => { setThemeState(v); setTheme(v); }} options=${[{ value: 'auto', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
+      <p class="small muted">Auto follows your phone's light or dark setting.</p>
+      <div class="between" style="border-top:0.5px solid var(--sep);padding-top:12px"><span><span style="font-weight:600">Vibrations</span><br /><span class="small muted">A tap you can feel on ticks, saves and switches</span></span><${Toggle} on=${vib} label="Vibrations" onChange=${(v) => { localStorage.setItem('lifelog.haptics', v ? 'on' : 'off'); setVib(v); if (v) haptic('success'); }} /></div>
     </section>
     <section class="card">
       <h2 style="font-size:17px;font-weight:700">Change password</h2>
@@ -353,8 +361,8 @@ function DataPage({ onBack, syncState }) {
   return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Data & sync" />
     <section class="card">
-      <div class="card-title"><h2>Sync</h2><span class="small" style=${`color:${st.status === 'ok' ? '#30D158' : st.status === 'error' ? '#FCA5A5' : '#A1A1AA'}`}>${label}</span></div>
-      ${st.error && html`<p class="small" style="color:#FCA5A5">${st.error}</p>`}
+      <div class="card-title"><h2>Sync</h2><span class="small" style=${`color:${st.status === 'ok' ? '#30D158' : st.status === 'error' ? 'var(--red-text)' : 'var(--muted)'}`}>${label}</span></div>
+      ${st.error && html`<p class="small" style="color:var(--red-text)">${st.error}</p>`}
       <p class="small muted">Everything saves on this device first and works offline, then syncs to your account whenever you're online. ${st.pending ? `${st.pending} change${st.pending > 1 ? 's' : ''} waiting to sync.` : 'Nothing waiting.'}${st.lastSync ? ` Last synced ${new Date(st.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
       <button class="btn soft" onClick=${() => sync.syncNow()}>Sync now</button>
     </section>
@@ -427,7 +435,7 @@ function Home({ go, syncState }) {
     </div>
     <div class="group-head">App</div>
     <div class="group">
-      ${navRow('cloud', '#8E8E93', 'Data & sync', syncState?.status === 'error' ? 'Sync error, tap to see' : 'Sync status · food lookup · backup', 'data')}
+      ${navRow('cloud', 'var(--muted)', 'Data & sync', syncState?.status === 'error' ? 'Sync error, tap to see' : 'Sync status · food lookup · backup', 'data')}
       ${navRow('person', '#FF375F', 'Account', `${auth.current()?.username || ''} · password · vibrations`, 'account')}
     </div>
   </${Page}>`;

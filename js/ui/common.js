@@ -88,13 +88,52 @@ export function suggestIcon(name = '') {
 }
 
 
-// iOS-style palette for habit cards (white text stays readable on every colour).
-export const COLORS = ['#0E7C86', '#C75100', '#0060DF', '#7B3FD0', '#C2185B', '#1E7F3E', '#A15C00', '#4B47D6', '#C62828', '#00738A', '#4E7A0E', '#8E2DC2'];
-const OLD_COLORS = { '#0F766E': 0, '#C2410C': 1, '#1565C0': 2, '#7B1FA2': 3, '#AD1457': 4, '#2E7D32': 5, '#B45309': 6, '#4338CA': 7, '#BE123C': 8, '#0E7490': 9, '#4D7C0F': 10, '#6D28D9': 11 };
-export const habitColor = (c) => (c in OLD_COLORS ? COLORS[OLD_COLORS[c]] : c || COLORS[0]);
+// Habit colours: vivid system hues that read well on both light and dark backgrounds.
+// Older palettes (two generations) map onto these by position, so saved habits keep their hue.
+export const COLORS = ['#30B0C7', '#FF9500', '#0A84FF', '#BF5AF2', '#FF375F', '#30C759', '#E0A100', '#5E5CE6', '#FF453A', '#32ADE6', '#8FBF26', '#AF52DE'];
+const GEN1 = ['#0F766E', '#C2410C', '#1565C0', '#7B1FA2', '#AD1457', '#2E7D32', '#B45309', '#4338CA', '#BE123C', '#0E7490', '#4D7C0F', '#6D28D9'];
+const GEN2 = ['#0E7C86', '#C75100', '#0060DF', '#7B3FD0', '#C2185B', '#1E7F3E', '#A15C00', '#4B47D6', '#C62828', '#00738A', '#4E7A0E', '#8E2DC2'];
+export const habitColor = (c) => {
+  const i = GEN1.indexOf(c) >= 0 ? GEN1.indexOf(c) : GEN2.indexOf(c);
+  return i >= 0 ? COLORS[i] : c || COLORS[0];
+};
+
+// ---------- Theme: Auto follows the phone; Light and Dark force one ----------
+const THEME_KEY = 'lifelog.theme';
+export const themePref = () => localStorage.getItem(THEME_KEY) || 'auto';
+export const isLight = () => document.documentElement.dataset.theme === 'light';
+export function applyTheme() {
+  const pref = themePref();
+  const light = pref === 'light' || (pref === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', light ? '#F2F2F7' : '#000000'));
+  window.dispatchEvent(new Event('themechange'));
+}
+export function setTheme(pref) {
+  localStorage.setItem(THEME_KEY, pref);
+  applyTheme();
+}
+if (typeof window !== 'undefined' && window.matchMedia) {
+  matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', applyTheme);
+}
+// Re-render when the theme flips (charts pick slightly different hues on white).
+export function useTheme() {
+  const [, set] = useState(0);
+  useEffect(() => {
+    const on = () => set((n) => n + 1);
+    window.addEventListener('themechange', on);
+    return () => window.removeEventListener('themechange', on);
+  }, []);
+  return isLight();
+}
+// A few bright hues wash out on white; swap them for their light-mode partners.
+const LIGHT_SWAP = { '#FFD60A': '#E6A700', '#64D2FF': '#30A6D0', '#30D158': '#34C759', '#0A84FF': '#007AFF', '#FF9F0A': '#FF9500', '#BF5AF2': '#AF52DE', '#FF375F': '#FF2D55', '#FF453A': '#FF3B30' };
+export const tc = (color) => (typeof document !== 'undefined' && isLight() && LIGHT_SWAP[String(color).toUpperCase()]) || color;
+// colour with alpha that also works for CSS variables
+export const alpha = (color, a) => `color-mix(in srgb, ${tc(color)} ${Math.round(a * 100)}%, transparent)`;
 
 export function Icon({ name, size = 20, stroke = 'currentColor', width = 2 }) {
-  return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${stroke} stroke-width=${width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICONS[name] || ICONS.star }}></svg>`;
+  return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" style=${`stroke:${tc(stroke)}`} stroke-width=${width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICONS[name] || ICONS.star }}></svg>`;
 }
 
 // ---------- Haptics ----------
@@ -102,8 +141,10 @@ export function Icon({ name, size = 20, stroke = 'currentColor', width = 2 }) {
 // checkbox is toggled, so we toggle a hidden one. Must run inside a tap handler.
 let hapticLabel = null;
 export const hapticsOn = () => localStorage.getItem('lifelog.haptics') !== 'off';
+let lastHaptic = 0;
 export function haptic(kind = 'light') {
   if (!hapticsOn()) return;
+  lastHaptic = performance.now();
   try {
     if (navigator.vibrate && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
       navigator.vibrate({ light: 8, select: 5, medium: 14, heavy: 24, success: [10, 60, 14], warn: [20, 70, 20] }[kind] || 8);
@@ -123,6 +164,16 @@ export function haptic(kind = 'light') {
     hapticLabel.click();
     if (kind === 'success' || kind === 'heavy' || kind === 'warn') setTimeout(() => hapticLabel.click(), 120);
   } catch {}
+}
+
+// Every button answers a tap: if its own handler didn't already play one, play a light tap.
+// (Runs after the button's handler, still inside the tap, which iPhone requires.)
+export function hapticEverywhere() {
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('button, [role="button"], summary');
+    if (!el || el.disabled) return;
+    if (performance.now() - lastHaptic > 120) haptic('light');
+  });
 }
 
 // ---------- Page: navigation bar + large title that collapses into it ----------
@@ -199,7 +250,7 @@ export function AnimatedNumber({ value, dp = 0, format }) {
 }
 
 // ---------- Progress ring ----------
-export function Ring({ value = 0, size = 64, width = 8, color = '#30D158', track = 'rgba(255,255,255,0.12)', children }) {
+export function Ring({ value = 0, size = 64, width = 8, color = 'var(--green)', track = 'var(--track)', children }) {
   const r = (size - width) / 2;
   const c = 2 * Math.PI * r;
   const [v, setV] = useState(0);
@@ -209,8 +260,8 @@ export function Ring({ value = 0, size = 64, width = 8, color = '#30D158', track
   }, [value]);
   return html`<div class="ring-wrap" style=${`width:${size}px;height:${size}px`}>
     <svg width=${size} height=${size} viewBox=${`0 0 ${size} ${size}`} aria-hidden="true">
-      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${track} stroke-width=${width} />
-      <circle class="ring-arc" cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${color} stroke-width=${width} stroke-linecap="round" stroke-dasharray=${c} stroke-dashoffset=${c * (1 - v)} transform=${`rotate(-90 ${size / 2} ${size / 2})`} />
+      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" style=${`stroke:${track}`} stroke-width=${width} />
+      <circle class="ring-arc" cx=${size / 2} cy=${size / 2} r=${r} fill="none" style=${`stroke:${tc(color)}`} stroke-width=${width} stroke-linecap="round" stroke-dasharray=${c} stroke-dashoffset=${c * (1 - v)} transform=${`rotate(-90 ${size / 2} ${size / 2})`} />
     </svg>
     <div class="ring-label">${children}</div>
   </div>`;
@@ -356,7 +407,7 @@ export function Toaster() {
       timer = setTimeout(() => setT(null), 2400);
     };
   }, []);
-  return t ? html`<div class="toast" key=${t.k} role="status">${t.icon && html`<${Icon} name=${t.icon} size=${18} stroke="#30D158" width=${2.6} />`}${t.msg}</div>` : null;
+  return t ? html`<div class="toast" key=${t.k} role="status">${t.icon && html`<${Icon} name=${t.icon} size=${18} stroke="var(--green)" width=${2.6} />`}${t.msg}</div>` : null;
 }
 
 export function Delta({ value, unit = '%', dp = 1, invert = false }) {
@@ -398,4 +449,21 @@ export function compressImage(file, size = 192) {
     img.onerror = reject;
     img.src = url;
   });
+}
+
+// ---------- Summary card: coloured label with icon, big rounded number, small chart on the right ----------
+export function HC({ icon, color = 'var(--muted)', title, when, value, unit, sub, chart, onClick, children }) {
+  const body = html`
+    <div class="hc-head" style=${`--hc:${color}`}>${icon && html`<${Icon} name=${icon} size=${16} width=${2.4} />`}<span>${title}</span>
+      ${(when || onClick) && html`<span class="when">${when}${onClick && html`<${Icon} name="right" size=${14} width=${2.4} />`}</span>`}</div>
+    ${value != null && html`<div class="hc-body"><div style="min-width:0"><div class="hc-val">${value}${unit && html`<small> ${unit}</small>`}</div>${sub && html`<div class="hc-sub">${sub}</div>`}</div>${chart}</div>`}
+    ${children}`;
+  return onClick
+    ? html`<button class="hc" onClick=${onClick}>${body}</button>`
+    : html`<section class="hc">${body}</section>`;
+}
+
+// Detail-page headline: small caps label, big number, date range.
+export function Headline({ label = 'Average', value, unit, sub, color }) {
+  return html`<div class="headline"><span class="k">${label}</span><span class="v" style=${color ? `color:${color}` : ''}>${value}${unit && html`<small> ${unit}</small>`}</span>${sub && html`<span class="s">${sub}</span>`}</div>`;
 }

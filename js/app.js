@@ -4,7 +4,10 @@ import * as sync from './core/sync.js';
 import * as auth from './core/auth.js';
 import * as day from './core/day.js';
 import { needsSetup, migrate } from './seed.js';
-import { Icon, Toaster, haptic } from './ui/common.js';
+import { Icon, Toaster, haptic, applyTheme, useTheme, hapticEverywhere } from './ui/common.js';
+
+applyTheme();
+hapticEverywhere();
 import { TodayView } from './ui/today.js';
 import { WorkoutView, RestBar } from './ui/workout.js';
 import { StatsView } from './ui/stats.js';
@@ -20,6 +23,7 @@ const TABS = [
 
 function Main({ onSignOut }) {
   const [, setVersion] = useState(0);
+  useTheme(); // redraw charts when the theme flips
   const [tab, setTab] = useState(sessionStorage.getItem('lifelog.tab') || 'today');
   const [date, setDate] = useState(day.today());
   const [syncState, setSyncState] = useState(sync.state);
@@ -58,7 +62,10 @@ function Main({ onSignOut }) {
   };
 
   return html`<div class="app">
-    ${tab === 'today' && html`<${TodayView} key="today" date=${date} setDate=${setDate} syncState=${syncState} goEditHabit=${(id) => { setEditInit({ page: 'habit', id }); haptic('light'); setTab('edit'); window.scrollTo(0, 0); }} />`}
+    ${tab === 'today' && html`<${TodayView} key="today" date=${date} setDate=${setDate} syncState=${syncState} username=${auth.current()?.username}
+      goEditHabit=${(id) => { setEditInit({ page: 'habit', id }); haptic('light'); setTab('edit'); window.scrollTo(0, 0); }}
+      goAccount=${() => { setEditInit({ page: 'account' }); setTab('edit'); window.scrollTo(0, 0); }}
+      goWorkout=${() => pick('workout')} />`}
     ${tab === 'workout' && html`<${WorkoutView} key="workout" date=${date} setDate=${setDate} />`}
     ${tab === 'stats' && html`<${StatsView} key="stats" />`}
     ${tab === 'edit' && html`<${EditView} key=${'edit' + (editInit?.id || '')} initial=${editInit} syncState=${syncState} onSignOut=${onSignOut} />`}
@@ -78,7 +85,7 @@ function UpdateBanner() {
     return () => window.removeEventListener('app-update', on);
   }, []);
   if (!ready) return null;
-  return html`<button class="banner" style="position:fixed;top:calc(var(--safe-top) + 8px);left:50%;transform:translateX(-50%);width:calc(var(--w) - 32px);z-index:90;border:0;text-align:left;cursor:pointer;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);background:rgba(10,132,255,0.85);color:#fff;animation:toastIn .45s var(--spring)" onClick=${() => location.reload()}>
+  return html`<button class="banner" style="position:fixed;top:calc(var(--safe-top) + 8px);left:50%;transform:translateX(-50%);width:calc(var(--w) - 32px);z-index:90;border:0;text-align:left;cursor:pointer;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);background:color-mix(in srgb, var(--blue) 90%, transparent);color:#fff;animation:toastIn .45s var(--spring)" onClick=${() => location.reload()}>
     <${Icon} name="download" size=${18} /><span class="grow"><b>Update ready.</b> Tap to load the new version.</span>
   </button>`;
 }
@@ -123,7 +130,7 @@ function Root() {
   if (phase === 'login') body = html`<${LoginView} notice=${notice} onSignedIn=${(s) => { setSession(s); setNotice(''); open(s); }} />`;
   else if (phase === 'welcome') body = html`<${WelcomeView} username=${session?.username} onDone=${() => setPhase('app')} />`;
   else if (phase === 'app') body = html`<${Main} key=${session?.userId} onSignOut=${signOut} />`;
-  else body = html`<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#71717A">Loading…</div>`;
+  else body = html`<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--faint)">Loading…</div>`;
   return html`${body}<${UpdateBanner} /><${Toaster} />`;
 }
 

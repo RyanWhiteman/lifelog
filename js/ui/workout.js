@@ -2,7 +2,7 @@ import { html, useState, useEffect } from '../../vendor/preact-htm.js';
 import * as store from '../core/store.js';
 import * as day from '../core/day.js';
 import * as D from '../domain.js';
-import { Icon, Sheet, toast, useTick, fmtW, num, Page, haptic, Segmented, Ring, Toggle } from './common.js';
+import { Icon, Sheet, toast, useTick, fmtW, num, Page, haptic, Segmented, Ring, Toggle, alpha, tc } from './common.js';
 import { musclesFor, MUSCLES } from '../muscles.js';
 import { LineChart } from './charts.js';
 import { WeekStrip, DateNav, daySub } from './today.js';
@@ -153,11 +153,7 @@ export function ProgressView({ exId, ex, fixedRange }) {
   </div>`;
 }
 
-export const hexA = (hex, a) => {
-  const h = hex.replace('#', '');
-  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
-};
+export const hexA = alpha;
 
 function shortSets(ex, sets) {
   if (!sets?.length) return '';
@@ -212,7 +208,7 @@ function ExerciseCard({ exId, date, idx, open, onToggle, isExtra, onRemoveExtra 
     ${open && html`<div class="act-body">
       <div class="tt-grid">
         <div class="tt"><span class="k">Last time${last ? ` · ${day.pretty(last.date)}` : ''}</span><span class="v">${last ? shortSets(ex, last.sets) : html`<span class="muted" style="font-weight:500">First session</span>`}</span></div>
-        <div class="tt" style=${`background:${hexA('#30D158', 0.13)}`}><span class="k" style="color:#7EE2A0">Today's target${rec?.up ? ' · weight up' : ''}</span><span class="v" style="color:#B5F2C8">${target || `${range} reps`}</span></div>
+        <div class="tt" style=${`background:${hexA('#30D158', 0.13)}`}><span class="k" style="color:var(--green-text)">Today's target${rec?.up ? ' · weight up' : ''}</span><span class="v" style="color:var(--green-text)">${target || `${range} reps`}</span></div>
       </div>
       <${Segmented} options=${[{ value: 'log', label: 'Log sets' }, { value: 'progress', label: 'Progress' }]} value=${tab} onChange=${setTab} label="Exercise view" />
       ${tab === 'log'
@@ -281,7 +277,7 @@ function AddExerciseSheet({ date, onClose }) {
   }
   const KINDS = { weight: 'Weight × reps', dumbbell: 'Dumbbell', weighted_bw: 'Body weight + added', bodyweight: 'Body weight' };
   return html`<${Sheet} title="Add exercise" onClose=${onClose} tall=${true}>
-    <label class="search"><${Icon} name="search" size=${18} stroke="rgba(235,235,245,0.5)" /><input autofocus value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search or type a new exercise" aria-label="Exercise name" /></label>
+    <label class="search"><${Icon} name="search" size=${18} stroke="var(--faint)" /><input autofocus value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search or type a new exercise" aria-label="Exercise name" /></label>
     <div class="between"><span>Add to every ${day.DAY_NAMES[wd]}</span><${Toggle} on=${always} label=${`Add to every ${day.DAY_NAMES[wd]}`} onChange=${setAlways} /></div>
     ${s && !exact && html`<div class="card" style="background:var(--card2);gap:10px">
       <div style="font-weight:600">Create “${q.trim()}”</div>
@@ -292,7 +288,7 @@ function AddExerciseSheet({ date, onClose }) {
     <div class="group" style="background:var(--card2)">${list.map((e) => html`<button class="group-row" onClick=${() => add(e.id)}>
       <span class="ico-tile" style=${`background:${hexA((D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || D.REGIONS[0]).color, 0.25)}`}><span style=${`width:9px;height:9px;border-radius:5px;background:${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || D.REGIONS[0]).color}`}></span></span>
       <span class="grow"><span class="t" style="display:block">${e.data.name}</span><span class="small muted">${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || {}).label}${e.data.custom ? ' · added by you' : ''}</span></span>
-      <${Icon} name="plus" size=${18} stroke="#4DA3FF" />
+      <${Icon} name="plus" size=${18} stroke="var(--link)" />
     </button>`)}
     ${!list.length && !s && html`<p class="small muted" style="padding:12px">Every exercise is already on today's list.</p>`}</div>
   </${Sheet}>`;
@@ -339,18 +335,18 @@ function ClimbCard({ date, open, onToggle }) {
   return html`<section class=${'card act' + (open ? ' open' : '')} style="--act-c:#BF5AF2">
     <div class="act-top">
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
-        <span class="ex-badge" style="background:rgba(191,90,242,0.2)"><${Icon} name="climb" size=${19} stroke="#BF5AF2" /></span>
+        <span class="ex-badge" style="background:color-mix(in srgb, var(--purple) 20%, transparent)"><${Icon} name="climb" size=${19} stroke="#BF5AF2" /></span>
         <span class="grow" style="min-width:0"><span class="t">Climbing</span><span class="small muted">${summary}</span></span>
       </button>
       <span class="num" style="font-size:16px;font-weight:700;color:var(--climb)">${day.clock(w.elapsed)}</span>
-      <button class="btn sm" style="background:var(--climb);color:#1E0A2B;height:32px;padding:0 12px" onClick=${w.running ? w.stop : w.start}>${w.running ? 'Stop' : w.elapsed ? 'Resume' : 'Start'}</button>
+      <button class="btn sm" style="background:var(--climb);color:#fff;height:32px;padding:0 12px" onClick=${w.running ? w.stop : w.start}>${w.running ? 'Stop' : w.elapsed ? 'Resume' : 'Start'}</button>
       <button class="act-chev" aria-label=${open ? 'Collapse' : 'Expand'} onClick=${onToggle}><${Icon} name="down" size=${18} width=${2.4} /></button>
     </div>
     ${open && html`<div class="act-body">
     <div class="stack" style="gap:6px">
       <span class="tiny-label">Where (saved)</span>
       <div class="chips">
-        ${locs.map((l) => html`<button class=${'chip' + (l.id === activeLoc ? ' on' : '')} style=${l.id === activeLoc ? 'background:var(--climb);border-color:var(--climb);color:#1A0B2A' : ''} onClick=${() => pickLoc(l.id)}>${l.data.name}</button>`)}
+        ${locs.map((l) => html`<button class=${'chip' + (l.id === activeLoc ? ' on' : '')} style=${l.id === activeLoc ? 'background:var(--climb);border-color:var(--climb);color:#fff' : ''} onClick=${() => pickLoc(l.id)}>${l.data.name}</button>`)}
         ${!adding && html`<button class="chip" style="border-style:dashed;color:var(--muted)" onClick=${() => setAdding(true)}>+ Type a new one</button>`}
       </div>
       ${adding && html`<div class="stack" style="background:var(--card2);border-radius:14px;padding:10px">
@@ -374,21 +370,21 @@ function ClimbCard({ date, open, onToggle }) {
           <div class="grow stack" style="gap:6px">
             ${c.data.note && html`<span style="font-size:13px;color:var(--text2)">${c.data.note}</span>`}
             <div class="row" style="gap:6px">
-              <button class="tagc" style=${`border:0;background:${c.data.sent ? 'rgba(48,209,88,0.18)' : 'rgba(235,235,245,0.1)'};color:${c.data.sent ? '#7EE2A0' : 'rgba(235,235,245,0.6)'}`} onClick=${() => { haptic('select'); store.put('climb', { sent: !c.data.sent }, { id: c.id }); }} aria-label="Toggle sent">${c.data.sent ? 'Sent' : 'Not sent'}</button>
-              ${loc && html`<span class="tagc" style=${loc.kind === 'board' ? 'background:rgba(191,90,242,0.2);color:#E3B8F8' : 'background:rgba(10,132,255,0.2);color:#9CCBFF'}>${loc.name}</span>`}
+              <button class="tagc" style=${`border:0;background:${c.data.sent ? 'color-mix(in srgb, var(--green) 18%, transparent)' : 'var(--card2)'};color:${c.data.sent ? 'var(--green-text)' : 'var(--muted)'}`} onClick=${() => { haptic('select'); store.put('climb', { sent: !c.data.sent }, { id: c.id }); }} aria-label="Toggle sent">${c.data.sent ? 'Sent' : 'Not sent'}</button>
+              ${loc && html`<span class="tagc" style=${loc.kind === 'board' ? 'background:color-mix(in srgb, var(--purple) 20%, transparent);color:var(--purple-text)' : 'background:color-mix(in srgb, var(--blue) 20%, transparent);color:var(--blue-text)'}>${loc.name}</span>`}
             </div>
           </div>
-          <button class="icon-btn sm" style="background:transparent" aria-label="Delete climb" onClick=${() => { haptic('warn'); store.remove(c.id); }}><${Icon} name="trash" size=${15} stroke="rgba(235,235,245,0.4)" /></button>
+          <button class="icon-btn sm" style="background:transparent" aria-label="Delete climb" onClick=${() => { haptic('warn'); store.remove(c.id); }}><${Icon} name="trash" size=${15} stroke="var(--faint)" /></button>
         </div>`;
       })}
       ${form
         ? html`<div class="stack" style="background:var(--card2);border-radius:14px;padding:12px;gap:10px">
             <span class="tiny-label">Grade</span>
-            <div class="chips">${Array.from({ length: 13 }, (_, g) => html`<button class=${'chip' + (form.grade === g ? ' on' : '')} style=${'min-width:46px;justify-content:center;' + (form.grade === g ? 'background:var(--climb);border-color:var(--climb);color:#1A0B2A' : '')} onClick=${() => { haptic('select'); setForm({ ...form, grade: g }); }}>V${g}</button>`)}</div>
+            <div class="chips">${Array.from({ length: 13 }, (_, g) => html`<button class=${'chip' + (form.grade === g ? ' on' : '')} style=${'min-width:46px;justify-content:center;' + (form.grade === g ? 'background:var(--climb);border-color:var(--climb);color:#fff' : '')} onClick=${() => { haptic('select'); setForm({ ...form, grade: g }); }}>V${g}</button>`)}</div>
             <div class="between"><span style="font-weight:600">Sent it</span><${Toggle} on=${form.sent} label="Sent" onChange=${(v) => setForm({ ...form, sent: v })} /></div>
             <input class="input" placeholder="Note (beta, what to work on…)" value=${form.note} onInput=${(e) => setForm({ ...form, note: e.target.value })} aria-label="Climb note" />
             <div class="small muted">At ${store.data(activeLoc)?.name || 'no place picked'}</div>
-            <div class="row"><button class="btn ghost" style="flex:1" onClick=${() => setForm(null)}>Cancel</button><button class="btn" style="flex:2;background:var(--climb);color:#1A0B2A" onClick=${saveClimb}>Save climb</button></div>
+            <div class="row"><button class="btn ghost" style="flex:1" onClick=${() => setForm(null)}>Cancel</button><button class="btn" style="flex:2;background:var(--climb);color:#fff" onClick=${saveClimb}>Save climb</button></div>
           </div>`
         : html`<button class="btn dashed" onClick=${() => { haptic('light'); setForm({ grade: climbs.length ? climbs[climbs.length - 1].data.grade : null, sent: true, note: '' }); }}>+ Add climb with note</button>`}
     </div>
@@ -452,8 +448,8 @@ function FingerCard({ date, open, onToggle }) {
   return html`<section class=${'card act' + (open ? ' open' : '')} style="--act-c:#FFD60A">
     <div class="act-top">
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
-        <span class="ex-badge" style=${holdsDone >= holdsTotal ? 'background:#30D158;color:#04150A' : 'background:rgba(255,214,10,0.18)'}>${holdsDone >= holdsTotal ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="finger" size=${19} stroke="#FFD60A" />`}</span>
-        <span class="grow" style="min-width:0"><span class="t">Finger training</span><span class="row" style="gap:8px;margin-top:3px"><span class="dots">${Array.from({ length: holdsTotal }, (_, i) => html`<i style=${i < holdsDone ? 'background:#FFD60A' : ''}></i>`)}</span><span class="small muted">${holdsDone}/${holdsTotal}${sugg != null ? ` · ${fmtW(sugg)} lb` : ''}</span></span></span>
+        <span class="ex-badge" style=${holdsDone >= holdsTotal ? 'background:#30D158;color:#04150A' : 'background:color-mix(in srgb, var(--yellow) 18%, transparent)'}>${holdsDone >= holdsTotal ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="finger" size=${19} stroke="#FFD60A" />`}</span>
+        <span class="grow" style="min-width:0"><span class="t">Finger training</span><span class="row" style="gap:8px;margin-top:3px"><span class="dots" style="gap:3px">${Array.from({ length: holdsTotal }, (_, i) => html`<i style=${'width:6px;height:6px;' + (i < holdsDone ? 'background:var(--yellow)' : '')}></i>`)}</span><span class="small muted" style="white-space:nowrap">${holdsDone}/${holdsTotal}${sugg != null ? ` · ${fmtW(sugg)} lb` : ''}</span></span></span>
       </button>
       <button class="icon-btn sm" aria-label="Setup notes" onClick=${() => { haptic('light'); setInfo(true); }}><${Icon} name="info" size=${17} /></button>
       <button class="act-chev" aria-label=${open ? 'Collapse' : 'Expand'} onClick=${onToggle}><${Icon} name="down" size=${18} width=${2.4} /></button>
@@ -462,7 +458,7 @@ function FingerCard({ date, open, onToggle }) {
     <${Segmented} tone="finger" label="Grip" value=${g} onChange=${setG} options=${grips.map((name, i) => ({ value: i, label: `${name} · ${sets.filter((s) => s.grip === name && s.done).length}/${perGrip * 2}` }))} />
     <div class="row" style="gap:8px">
       <span class="tiny-label" style="width:64px">Feelers</span>
-      ${[['f60', 0.6], ['f80', 0.8]].map(([k, p]) => html`<button class="tagc" style=${`height:30px;padding:0 10px;border-radius:15px;border:0;font-size:12px;background:${feelers[k] ? 'rgba(255,214,10,0.3)' : 'rgba(255,214,10,0.1)'};color:#FFE58A`} onClick=${() => setFeeler(k)}>${Math.round(p * 100)}%${working ? ` · ${fmtW(Math.round(working * p * 2) / 2)} lb` : ''} ${feelers[k] ? '✓' : ''}</button>`)}
+      ${[['f60', 0.6], ['f80', 0.8]].map(([k, p]) => html`<button class="tagc" style=${`height:30px;padding:0 10px;border-radius:15px;border:0;font-size:12px;background:${feelers[k] ? 'color-mix(in srgb, var(--yellow) 30%, transparent)' : 'color-mix(in srgb, var(--yellow) 10%, transparent)'};color:var(--yellow-text)`} onClick=${() => setFeeler(k)}>${Math.round(p * 100)}%${working ? ` · ${fmtW(Math.round(working * p * 2) / 2)} lb` : ''} ${feelers[k] ? '✓' : ''}</button>`)}
     </div>
     <div class="between">
       <span class="small muted">${last ? `Last: ${fmtW(last.weight)} lb${last.feel ? (last.feel === 'solid' ? ', felt solid' : ', felt off') : ''}` : 'No previous session for this grip'}</span>
@@ -498,7 +494,7 @@ function RunCard({ date, planned, open, onToggle }) {
   return html`<section class=${'card act' + (open ? ' open' : '')} style="--act-c:#0A84FF">
     <div class="act-top">
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
-        <span class="ex-badge" style=${logged ? 'background:#30D158;color:#04150A' : 'background:rgba(10,132,255,0.2)'}>${logged ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="run" size=${19} stroke="#0A84FF" />`}</span>
+        <span class="ex-badge" style=${logged ? 'background:#30D158;color:#04150A' : 'background:color-mix(in srgb, var(--blue) 20%, transparent)'}>${logged ? html`<${Icon} name="check" size=${18} width=${3} />` : html`<${Icon} name="run" size=${19} stroke="#0A84FF" />`}</span>
         <span class="grow" style="min-width:0"><span class="t">Run${planned ? '' : ' · extra'}</span><span class="small muted">${summary}</span></span>
       </button>
       <span class="num" style="font-size:16px;font-weight:700;color:var(--run)">${day.clock(w.elapsed)}</span>
@@ -570,15 +566,16 @@ export function WorkoutView({ date, setDate }) {
 
   return html`<${Page} title=${plan.name} sub=${daySub(date)} right=${html`<${DateNav} date=${date} setDate=${setDate} />`}>
     <${WeekStrip} date=${date} setDate=${setDate} />
-    ${!rest && html`<section class="hero" style=${`--hero-tint:${hexA(color, 0.32)}`}>
+    ${!rest && html`<section class="hero" style=${`--hero-tint:${hexA(color, 0.26)}`}>
+      <div class="hc-head" style=${`--hc:${tc(color)}`}><${Icon} name="clock" size=${16} width=${2.4} /><span>Session</span><span class="when">${session.finishedAt ? 'Finished' : running ? 'In progress' : 'Not started'}</span></div>
       <div class="row" style="gap:14px">
         <${Ring} value=${exIds.length ? exDone / exIds.length : 0} size=${62} width=${7} color=${color}><${Icon} name="workout" size=${22} stroke=${color} width=${2.2} /></${Ring}>
         <div class="grow">
-          <div class="num" style=${`font-size:32px;font-weight:600;letter-spacing:-0.4px;color:${session.startedAt ? '#fff' : 'var(--faint)'}`}>${day.clock(elapsed)}</div>
-          <div class="small muted">${session.finishedAt ? 'Finished' : running ? 'In progress' : 'Ready when you are'}</div>
+          <div class="rnd num" style=${`font-size:36px;font-weight:700;letter-spacing:-0.4px;line-height:1.05;color:${session.startedAt ? 'var(--text)' : 'var(--faint)'}`}>${day.clock(elapsed)}</div>
+          <div class="small muted">${session.finishedAt ? 'Nice work' : running ? 'Timer running' : 'Ready when you are'}</div>
         </div>
         ${!session.startedAt && html`<button class="btn sm" style="height:42px;border-radius:21px;padding:0 22px;font-size:16px" onClick=${startW}>Start</button>`}
-        ${running && html`<button class="btn sm" style="height:42px;border-radius:21px;padding:0 18px;font-size:16px;background:rgba(255,69,58,0.2);color:#FF8A80" onClick=${finishW}>Finish</button>`}
+        ${running && html`<button class="btn sm" style="height:42px;border-radius:21px;padding:0 18px;font-size:16px;background:color-mix(in srgb, var(--red) 20%, transparent);color:var(--red-text)" onClick=${finishW}>Finish</button>`}
         ${session.finishedAt && html`<button class="btn sm ghost" style="height:42px;border-radius:21px" onClick=${reopen}>Reopen</button>`}
       </div>
       <div class="grid3">
