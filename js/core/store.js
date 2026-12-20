@@ -30,6 +30,7 @@ export async function init(name = 'lifelog') {
   if (db) db.close();
   dbName = name;
   mem.clear();
+  ver++;
   db = await openDb();
   const all = await new Promise((resolve, reject) => {
     const req = db.transaction(STORE).objectStore(STORE).getAll();
@@ -49,8 +50,12 @@ function persist(records) {
   });
 }
 
+let ver = 0;
+export const version = () => ver;
+
 let notifyQueued = false;
 function notify() {
+  ver++;
   if (notifyQueued) return;
   notifyQueued = true;
   queueMicrotask(() => {

@@ -13,7 +13,7 @@ redeploys automatically, and the app shows "Update ready" to everyone using it.
 - `sw.js`: offline cache.
 
 ## Every change, every time
-1. Make the change. Keep the visual style (dark, Plus Jakarta Sans, rounded cards, green accent `#34D399`).
+1. Make the change. Keep the native iOS style: system font, iOS dark palette (`#000` background, `#1C1C1E` cards, accent `#30D158`), `Page` (large title that collapses into the nav bar), `Segmented`, `Toggle`, `Sheet` (swipe to close), `ContextMenu` (long press), spring animations, and `haptic()` on meaningful taps. Shared pieces live in `js/ui/common.js`.
 2. If you add a new file that the app loads, add it to `FILES` in `sw.js`.
 3. Bump the version in **both** `js/config.js` (`APP_VERSION`) and `sw.js` (`VERSION = 'lifelog-<same version>'`). Without the `sw.js` bump, phones keep the old version.
 4. Never rename record types or fields that already hold data. Add new fields instead, and handle old records that lack them. Update `SCHEMA.md` when you add types or fields.
@@ -26,6 +26,9 @@ open the sheet › Extensions › Apps Script › paste the new `Code.gs` (keep 
 Deploy › Manage deployments › pencil › Version: New version › Deploy. The URL stays the same.
 
 ## Things to keep
+- Page enter animations must use `animation-fill-mode: backwards`, never `both`/`forwards`: a lingering transform traps the fixed nav bar and sheets inside the page.
+- Stats strength index: `js/domain.js` (`strengthIndex`, `REGIONS`, `SPLITS`). Each exercise has optional `region` and `group` (split); without them they are guessed from the name.
+- Food lookup asks USDA (key in `js/config.js`) and Open Food Facts together.
 - Day boundary is 3 am local (`js/core/day.js`).
 - Weights are in pounds; dumbbell exercises log the weight of one dumbbell.
 - Typed-but-uncommitted inputs inside screens that re-render every second (timers) must use `defaultValue` with a `key`, not `value`, or the text gets wiped.

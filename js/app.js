@@ -4,7 +4,7 @@ import * as sync from './core/sync.js';
 import * as auth from './core/auth.js';
 import * as day from './core/day.js';
 import { needsSetup } from './seed.js';
-import { Icon, Toaster } from './ui/common.js';
+import { Icon, Toaster, haptic } from './ui/common.js';
 import { TodayView } from './ui/today.js';
 import { WorkoutView, RestBar } from './ui/workout.js';
 import { StatsView } from './ui/stats.js';
@@ -23,6 +23,7 @@ function Main({ onSignOut }) {
   const [tab, setTab] = useState(sessionStorage.getItem('lifelog.tab') || 'today');
   const [date, setDate] = useState(day.today());
   const [syncState, setSyncState] = useState(sync.state);
+  const [editInit, setEditInit] = useState(null);
 
   useEffect(() => store.subscribe(() => setVersion((v) => v + 1)), []);
   useEffect(() => sync.onStatus(setSyncState), []);
@@ -45,19 +46,26 @@ function Main({ onSignOut }) {
   }, []);
 
   const pick = (id) => {
+    if (id === tab) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    haptic('select');
     setTab(id);
+    if (id !== 'edit') setEditInit(null);
     sessionStorage.setItem('lifelog.tab', id);
     window.scrollTo(0, 0);
   };
 
   return html`<div class="app">
-    ${tab === 'today' && html`<${TodayView} date=${date} setDate=${setDate} syncState=${syncState} />`}
-    ${tab === 'workout' && html`<${WorkoutView} date=${date} setDate=${setDate} />`}
-    ${tab === 'stats' && html`<${StatsView} />`}
-    ${tab === 'edit' && html`<${EditView} syncState=${syncState} onSignOut=${onSignOut} />`}
+    ${tab === 'today' && html`<${TodayView} key="today" date=${date} setDate=${setDate} syncState=${syncState} goEditHabit=${(id) => { setEditInit({ page: 'habit', id }); haptic('light'); setTab('edit'); window.scrollTo(0, 0); }} />`}
+    ${tab === 'workout' && html`<${WorkoutView} key="workout" date=${date} setDate=${setDate} />`}
+    ${tab === 'stats' && html`<${StatsView} key="stats" />`}
+    ${tab === 'edit' && html`<${EditView} key=${'edit' + (editInit?.id || '')} initial=${editInit} syncState=${syncState} onSignOut=${onSignOut} />`}
     <${RestBar} />
     <nav class="tabbar" aria-label="Tabs">
-      ${TABS.map((t) => html`<button class=${tab === t.id ? 'on' : ''} aria-current=${tab === t.id ? 'page' : null} onClick=${() => pick(t.id)}><${Icon} name=${t.icon} size=${22} />${t.label}</button>`)}
+      <span class="tab-ind" aria-hidden="true" style=${`transform:translateX(${TABS.findIndex((t) => t.id === tab) * 100}%)`}></span>
+      ${TABS.map((t) => html`<button key=${t.id + (tab === t.id ? '-on' : '')} class=${tab === t.id ? 'on' : ''} aria-current=${tab === t.id ? 'page' : null} onClick=${() => pick(t.id)}><${Icon} name=${t.icon} size=${23} width=${tab === t.id ? 2.4 : 1.9} />${t.label}</button>`)}
     </nav>
   </div>`;
 }
@@ -70,7 +78,7 @@ function UpdateBanner() {
     return () => window.removeEventListener('app-update', on);
   }, []);
   if (!ready) return null;
-  return html`<button class="banner" style="position:fixed;top:calc(var(--safe-top) + 8px);left:50%;transform:translateX(-50%);width:calc(min(520px,100vw) - 32px);z-index:90;border:0;text-align:left;cursor:pointer" onClick=${() => location.reload()}>
+  return html`<button class="banner" style="position:fixed;top:calc(var(--safe-top) + 8px);left:50%;transform:translateX(-50%);width:calc(var(--w) - 32px);z-index:90;border:0;text-align:left;cursor:pointer;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);background:rgba(10,132,255,0.85);color:#fff;animation:toastIn .45s var(--spring)" onClick=${() => location.reload()}>
     <${Icon} name="download" size=${18} /><span class="grow"><b>Update ready.</b> Tap to load the new version.</span>
   </button>`;
 }

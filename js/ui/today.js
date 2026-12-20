@@ -2,24 +2,27 @@ import { html, useState, useMemo, useRef, useEffect } from '../../vendor/preact-
 import * as store from '../core/store.js';
 import * as day from '../core/day.js';
 import * as D from '../domain.js';
-import { Icon, Sheet, toast, num, fmtW, compressImage } from './common.js';
+import { Icon, Sheet, toast, num, fmtW, compressImage, Page, haptic, AnimatedNumber, Ring, useLongPress, ContextMenu, habitColor, Toggle } from './common.js';
 import { Spark } from './charts.js';
 
-// ======================= Shared: week strip =======================
+// ======================= Shared: week strip (sliding selection) =======================
 export function WeekStrip({ date, setDate }) {
   const t = day.today();
+  const days = day.weekOf(date);
+  const sel = days.indexOf(date);
   return html`<div class="week" role="group" aria-label="Pick a day">
-    ${day.weekOf(date).map((d) => {
+    <span class="week-ind" aria-hidden="true" style=${`transform:translateX(calc(${sel} * (100% + 6px)))`}></span>
+    ${days.map((d) => {
       const future = d > t;
       let dot = 'transparent';
       if (!future) {
         const hs = D.habitsFor(d);
         if (hs.length) {
           const done = hs.filter((h) => D.habitStatus(h, d).done).length;
-          dot = done === hs.length ? '#34D399' : done > 0 ? '#FFC53D' : d < t ? '#F87171' : '#3A3A42';
+          dot = done === hs.length ? '#30D158' : done > 0 ? '#FFD60A' : d < t ? '#FF453A' : 'rgba(235,235,245,0.25)';
         }
       }
-      return html`<button class=${(d === date ? 'sel ' : '') + (future ? 'future' : '')} disabled=${future} onClick=${() => setDate(d)} aria-pressed=${d === date} aria-label=${day.DAY_NAMES[day.weekday(d)] + ' ' + day.pretty(d)}>
+      return html`<button class=${(d === date ? 'sel ' : '') + (future ? 'future' : '')} disabled=${future} onClick=${() => { if (d !== date) { haptic('select'); setDate(d); } }} aria-pressed=${d === date} aria-label=${day.DAY_NAMES[day.weekday(d)] + ' ' + day.pretty(d)}>
         <span class="dn">${day.DAY_SHORT[day.weekday(d)]}</span>
         <span class="dd">${day.parse(d).getDate()}</span>
         <span class="dot" style=${`background:${dot}`}></span>
@@ -28,21 +31,26 @@ export function WeekStrip({ date, setDate }) {
   </div>`;
 }
 
-export function DateHeader({ date, setDate, right }) {
+// Navigation-bar controls to move between weeks and jump back to today.
+export function DateNav({ date, setDate }) {
   const t = day.today();
-  const isToday = date === t;
-  return html`<div class="head">
-    <div>
-      <div class="sub">${isToday ? day.DAY_NAMES[day.weekday(date)] : `${day.DAY_NAMES[day.weekday(date)]} · past day`}</div>
-      <h1>${day.pretty(date)}</h1>
-    </div>
-    <div class="head-actions">
-      ${right}
-      ${!isToday && html`<button class="btn sm" onClick=${() => setDate(t)}>Today</button>`}
-      <button class="icon-btn" aria-label="Previous week" onClick=${() => setDate(day.addDays(date, -7))}><${Icon} name="left" size=${18} /></button>
-      <button class="icon-btn" aria-label="Next week" disabled=${day.addDays(date, 7) > t && date >= t} onClick=${() => setDate(day.addDays(date, 7) > t ? t : day.addDays(date, 7))}><${Icon} name="right" size=${18} /></button>
-    </div>
-  </div>`;
+  const go = (d) => { haptic('select'); setDate(d); };
+  return html`
+    ${date !== t && html`<button class="glass-btn text" onClick=${() => go(t)}>Today</button>`}
+    <button class="glass-btn" aria-label="Previous week" onClick=${() => go(day.addDays(date, -7))}><${Icon} name="left" size=${18} width=${2.4} /></button>
+    <button class="glass-btn" aria-label="Next week" disabled=${date >= t} style=${date >= t ? 'opacity:.35' : ''} onClick=${() => go(day.addDays(date, 7) > t ? t : day.addDays(date, 7))}><${Icon} name="right" size=${18} width=${2.4} /></button>`;
+}
+
+export function dayTitle(date) {
+  const t = day.today();
+  if (date === t) return 'Today';
+  if (date === day.addDays(t, -1)) return 'Yesterday';
+  return day.DAY_NAMES[day.weekday(date)];
+}
+
+export function daySub(date) {
+  const d = day.parse(date);
+  return `${day.DAY_NAMES[d.getDay()]}, ${day.MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
 // ======================= Food helpers =======================
@@ -106,7 +114,7 @@ export function FoodForm({ initial = {}, onSave, onCancel, allowTransient, saveL
     </div>
     <button class="btn ghost sm" onClick=${() => setMore(!more)}>${more ? 'Hide' : 'Show'} other nutrients (${extra.length})</button>
     ${more && html`<div class="grid2">${extra.map((n) => html`<label class="field"><span>${n.label} (${n.unit})</span><input class="input" inputmode="decimal" value=${f.n[n.key] ?? ''} onInput=${(e) => setN(n.key, e.target.value)} /></label>`)}</div>`}
-    ${allowTransient && html`<div class="between"><span style="font-weight:600">Save as preset</span><button class=${'toggle' + (asPreset ? ' on' : '')} role="switch" aria-checked=${asPreset} aria-label="Save as preset" onClick=${() => setAsPreset(!asPreset)}></button></div>`}
+    ${allowTransient && html`<div class="between"><span style="font-weight:600">Save as preset</span><${Toggle} on=${asPreset} label="Save as preset" onChange=${setAsPreset} /></div>`}
     <div class="row">
       ${onCancel && html`<button class="btn ghost" style="flex:1" onClick=${onCancel}>Back</button>`}
       <button class="btn" style="flex:2" onClick=${submit}>${saveLabel}</button>
@@ -156,9 +164,13 @@ export function AddFoodSheet({ date, start, onClose }) {
   }
 
   async function add() {
-    if (!(grams > 0)) return toast('Enter how much you ate');
+    if (!(grams > 0)) {
+      haptic('warn');
+      return toast('Enter how much you ate');
+    }
+    haptic('success');
     await store.put('foodlog', { foodId: food.id || null, name: food.name, grams: D.round(grams, 1), n }, { date });
-    toast(`Added ${food.name}`);
+    toast(`Added ${food.name}`, 'check');
     onClose();
   }
 
@@ -181,21 +193,21 @@ export function AddFoodSheet({ date, start, onClose }) {
         <input autofocus value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Search your foods…" aria-label="Search your foods" />
       </label>
       <div>
-        ${results.map((r) => html`<button class="list-row" onClick=${() => choose(r)}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:700">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`)}
+        ${results.map((r) => html`<button class="list-row" onClick=${() => choose(r)}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:700">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
         ${!results.length && html`<p class="muted small" style="padding:8px 4px">${query ? 'No saved food matches.' : 'No saved foods yet. Add your first one below.'}</p>`}
       </div>
       <div class="stack" style="border-top:1px solid var(--line);padding-top:14px">
         <span class="small muted">Not in your foods?</span>
-        <button class="btn soft" onClick=${runUsda}><${Icon} name="search" size=${16} stroke="#4DA3FF" /> Look up ${query ? `"${query}"` : 'a food'} in USDA database</button>
+        <button class="btn soft" onClick=${runUsda}><${Icon} name="search" size=${16} stroke="#4DA3FF" /> Look up ${query ? `"${query}"` : 'a food'} in food databases</button>
         <button class="btn dashed" onClick=${() => { setPrefill({ name: query }); setMode('new'); }}>+ Enter label manually</button>
       </div>`;
   } else if (mode === 'usda') {
     body = html`
       <label class="search"><${Icon} name="search" size=${18} stroke="#A1A1AA" /><input value=${query} onInput=${(e) => setQuery(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && runUsda()} aria-label="USDA search" /><button class="round-btn" aria-label="Search USDA" onClick=${runUsda}><${Icon} name="search" size=${16} /></button></label>
-      ${usda.loading && html`<p class="muted">Searching USDA…</p>`}
+      ${usda.loading && html`<p class="muted">Searching food databases…</p>`}
       ${usda.error && html`<p style="color:#FCA5A5">${usda.error}</p>`}
       <div>${usda.items.map((it) => html`<button class="list-row" onClick=${() => { setPrefill(it); setMode('new'); }}>
-        <span class="grow"><span style="display:block;font-weight:700">${it.name}</span><span class="small muted">${it.brand ? it.brand + ' · ' : ''}${num(it.n.calories)} kcal · ${num(it.n.protein, 1)} g protein per 100 g</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`)}</div>
+        <span class="grow"><span style="display:block;font-weight:700">${it.name}</span><span class="small muted">${it.brand ? it.brand + ' · ' : ''}${num(it.n.calories)} kcal · ${num(it.n.protein, 1)} g protein per 100 g · ${it.source}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}</div>
       <button class="btn ghost" onClick=${() => setMode('search')}>Back to my foods</button>`;
   } else if (mode === 'new') {
     body = html`<${FoodForm} initial=${prefill || {}} allowTransient=${true} saveLabel="Continue" onCancel=${() => setMode('search')} onSave=${async (clean, { photo, asPreset }) => {
@@ -234,7 +246,7 @@ export function AddFoodSheet({ date, start, onClose }) {
       <button class="btn ghost" onClick=${() => setMode('search')}>Choose a different food</button>`;
   }
 
-  return html`<${Sheet} title=${mode === 'new' ? 'New food' : mode === 'usda' ? 'USDA lookup' : 'Add food'} onClose=${onClose} tall=${mode !== 'amount'}>${body}</${Sheet}>`;
+  return html`<${Sheet} title=${mode === 'new' ? 'New food' : mode === 'usda' ? 'Food lookup' : 'Add food'} onClose=${onClose} tall=${mode !== 'amount'}>${body}</${Sheet}>`;
 }
 
 // ======================= Food log sheet (fix mistakes) =======================
@@ -272,25 +284,35 @@ function NutritionCard({ date }) {
   const results = q.trim() ? D.searchFoods(q).slice(0, 5) : [];
   const recents = D.recentFoods(3);
   const count = store.onDate('foodlog', date).length;
-  return html`<section class="card pad20" style="border-radius:28px;gap:16px">
+  const pPct = goal ? Math.min(1, (t.protein || 0) / goal) : 0;
+  const open = (s) => { haptic('light'); setSheet(s); setQ(''); };
+  return html`<section class="card pad20" style="gap:14px">
     <div class="grid2">
-      <div class="stat-tile" style="background:rgba(52,211,153,0.13)"><span class="k" style="color:#8EEBC6">Calories</span><span class="v">${num(t.calories)}</span><span class="small muted">kcal ${date === day.today() ? 'today' : 'this day'}</span></div>
-      <div class="stat-tile" style="background:var(--protein-soft)"><span class="k" style="color:var(--protein-text)">Protein</span><span class="v">${num(t.protein)}<small> g</small></span><span class="small muted">Goal ${goal} g</span></div>
+      <div class="stat-tile" style="background:rgba(48,209,88,0.12)">
+        <span class="k" style="color:#7EE2A0">Calories</span>
+        <span class="v num"><${AnimatedNumber} value=${Math.round(t.calories || 0)} /></span>
+        <span class="small muted">kcal</span>
+      </div>
+      <div class="stat-tile" style="background:var(--protein-soft)">
+        <span class="k" style="color:var(--protein-text)">Protein</span>
+        <span class="v num"><${AnimatedNumber} value=${Math.round(t.protein || 0)} /><small> / ${goal} g</small></span>
+        <div class="meter"><i style=${`width:${pPct * 100}%;background:${pPct >= 1 ? '#30D158' : '#FF9F0A'}`}></i></div>
+      </div>
     </div>
     <div style="position:relative">
       <label class="search">
-        <${Icon} name="search" size=${18} stroke="#A1A1AA" />
-        <input value=${q} onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && results[0]) { setSheet({ food: results[0] }); setQ(''); } }} placeholder="Search your foods…" aria-label="Search your foods" />
-        <button class="round-btn" aria-label="Add food" onClick=${() => { setSheet({ query: q }); setQ(''); }}><${Icon} name="plus" size=${18} width=${2.5} /></button>
+        <${Icon} name="search" size=${18} stroke="rgba(235,235,245,0.5)" width=${2.2} />
+        <input value=${q} onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && results[0]) open({ food: results[0] }); }} placeholder="Search your foods" aria-label="Search your foods" />
+        <button class="round-btn" aria-label="Add food" onClick=${() => open({ query: q })}><${Icon} name="plus" size=${18} width=${2.6} /></button>
       </label>
-      ${q.trim() && html`<div class="card" style="background:var(--card2);margin-top:8px;padding:6px 12px;gap:0">
-        ${results.map((r) => html`<button class="list-row" onClick=${() => { setSheet({ food: r }); setQ(''); }}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:700">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span></button>`)}
-        <button class="list-row" onClick=${() => { setSheet({ query: q }); setQ(''); }}><span class="thumb" style="background:#1E2A3A;color:#9CCBFF"><${Icon} name="plus" size=${18} /></span><span class="grow" style="font-weight:600">${results.length ? 'Something else…' : `Add "${q}"`}</span></button>
+      ${q.trim() && html`<div class="group anim-fade" style="margin-top:8px;background:var(--card2)">
+        ${results.map((r) => html`<button class="group-row" onClick=${() => open({ food: r })}><${Thumb} food=${r.data} /><span class="grow"><span style="display:block;font-weight:600">${r.data.name}</span><span class="small muted">${perLabel(r.data)}</span></span></button>`)}
+        <button class="group-row" onClick=${() => open({ query: q })}><span class="thumb" style="background:rgba(10,132,255,0.2);color:#7DBBFF"><${Icon} name="plus" size=${18} /></span><span class="grow" style="font-weight:600;color:#7DBBFF">${results.length ? 'Something else…' : `Add "${q}"`}</span></button>
       </div>`}
     </div>
-    ${!q.trim() && html`<div class="between">
-      <div class="chips">${recents.map((r) => html`<button class="chip" onClick=${() => setSheet({ food: r })}>${r.data.name}</button>`)}</div>
-      ${count > 0 && html`<button class="chip" onClick=${() => setLog(true)} aria-label="Show food log">${count} logged</button>`}
+    ${!q.trim() && (recents.length > 0 || count > 0) && html`<div class="between">
+      <div class="chips">${recents.map((r) => html`<button class="chip" onClick=${() => open({ food: r })}>${r.data.name}</button>`)}</div>
+      ${count > 0 && html`<button class="chip" style="background:transparent;color:#7DBBFF" onClick=${() => { haptic('light'); setLog(true); }} aria-label="Show food log">${count} logged ›</button>`}
     </div>`}
     ${sheet && html`<${AddFoodSheet} date=${date} start=${sheet} onClose=${() => setSheet(null)} />`}
     ${log && html`<${LogSheet} date=${date} onClose=${() => setLog(false)} />`}
@@ -313,74 +335,115 @@ function WeightCard({ date }) {
   async function save() {
     const v = Number(String(val).replace(',', '.'));
     if (v > 50 && v < 700) {
+      haptic('success');
       await store.put('weight', { lb: v }, { id: `w:${date}`, date });
       setEditing(false);
-    } else toast('Enter your weight in lb');
+      toast('Weight saved', 'check');
+    } else {
+      haptic('warn');
+      toast('Enter your weight in lb');
+    }
   }
 
-  return html`<section class="card" style="padding:18px 20px;flex-direction:row;align-items:center;justify-content:space-between">
-    <div class="stack" style="gap:4px">
-      <h2 class="muted" style="font-size:14px;font-weight:600">Weight${rec ? '' : latest ? ' · last logged' : ''}</h2>
+  return html`<section class="card" style="flex-direction:row;align-items:center;gap:14px;padding:16px 18px">
+    <div class="stack grow" style="gap:3px">
+      <span class="card-kicker"><${Icon} name="scale" size=${15} stroke="#64D2FF" width=${2.2} />Weight${!rec && latest ? ' · last logged' : ''}</span>
       ${editing
-        ? html`<div class="row"><input class="num-input" style="width:100px;height:44px;font-size:22px" inputmode="decimal" autofocus value=${val} onInput=${(e) => setVal(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && save()} aria-label="Weight in pounds" /><span class="muted">lb</span></div>`
-        : html`<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:30px;font-weight:800;letter-spacing:-0.5px">${latest ? fmtW(latest) : '—'}</span><span class="muted">lb</span></div>`}
-      ${delta != null && !editing && html`<span class="small" style=${`color:${delta <= 0 ? '#34D399' : '#FFB08F'}`}>${delta > 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)} lb vs last week</span>`}
+        ? html`<div class="row" style="gap:8px"><input class="num-input" style="width:110px;height:44px;font-size:24px" inputmode="decimal" autofocus value=${val} onInput=${(e) => setVal(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && save()} aria-label="Weight in pounds" /><span class="muted">lb</span></div>`
+        : html`<div class="row" style="align-items:baseline;gap:5px"><span class="big-num num" style="font-size:30px">${latest ? html`<${AnimatedNumber} value=${latest} dp=${1} />` : '—'}</span><span class="muted">lb</span></div>`}
+      ${delta != null && !editing && html`<span class="small" style=${`color:${delta <= 0 ? '#30D158' : '#FF9F0A'};font-weight:600`}>${delta > 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)} lb vs last week</span>`}
     </div>
-    ${!editing && html`<${Spark} values=${values} width=${100} height=${44} />`}
+    ${!editing && html`<${Spark} values=${values} width=${92} height=${40} color="#64D2FF" />`}
     ${editing
-      ? html`<button class="btn sm" onClick=${save}>Save</button>`
-      : html`<button class="btn soft sm" style="height:44px" onClick=${() => { setVal(rec ? rec.lb : ''); setEditing(true); }}>${rec ? 'Edit' : 'Log'}</button>`}
+      ? html`<div class="row" style="gap:6px"><button class="btn sm ghost" onClick=${() => setEditing(false)}>Cancel</button><button class="btn sm" onClick=${save}>Save</button></div>`
+      : html`<button class="btn sm" style=${rec ? 'background:var(--card2);color:var(--text)' : ''} onClick=${() => { haptic('light'); setVal(rec ? rec.lb : ''); setEditing(true); }}>${rec ? 'Edit' : 'Log'}</button>`}
   </section>`;
 }
 
 // ======================= Habits =======================
-function HabitCard({ habit, date }) {
+function HabitCard({ habit, date, onMenu }) {
   const h = habit.data;
+  const color = habitColor(h.color);
   const st = D.habitStatus(habit, date);
-  const dark = ['#F5B800', '#FFC53D'].includes(h.color);
-  const fg = dark ? '#1A1A1A' : '#fff';
-  const btn = (name, label, onClick, cls = '', disabled = false) => html`<button class=${'hbtn ' + cls} style=${dark ? 'border-color:#1A1A1A;color:#1A1A1A' : ''} aria-label=${label} disabled=${disabled} onClick=${onClick}>${name && html`<${Icon} name=${name} size=${cls.includes('minus') ? 14 : 18} width=${3} stroke=${cls.includes('done') ? h.color : 'currentColor'} />`}</button>`;
+  const wasDone = useRef(st.done);
+  const [shine, setShine] = useState(false);
+  useEffect(() => {
+    if (st.done && !wasDone.current) {
+      setShine(true);
+      const t = setTimeout(() => setShine(false), 950);
+      wasDone.current = st.done;
+      return () => clearTimeout(t);
+    }
+    wasDone.current = st.done;
+  }, [st.done]);
+  const press = useLongPress((at) => onMenu(habit, st, at));
+  const bump = (d) => {
+    const willFinish = d > 0 && st.count + d >= st.target;
+    haptic(willFinish ? 'success' : d > 0 ? 'light' : 'select');
+    D.bumpHabit(habit, date, d);
+  };
+  const btn = (name, label, onClick, cls = '', disabled = false) => html`<button class=${'hbtn ' + cls} aria-label=${label} disabled=${disabled} onClick=${onClick}>${name && html`<${Icon} name=${name} size=${cls.includes('minus') ? 14 : 18} width=${3} stroke=${cls.includes('done') ? color : 'currentColor'} />`}</button>`;
 
   let right;
   let detail = null;
   if (st.kind === 'auto') {
-    right = html`<span class="badge">Auto · ${st.label}</span>`;
+    right = st.done
+      ? html`<span class="hbtn done" style="border:0" aria-label="Done automatically"><${Icon} name="check" size=${18} width=${3} stroke=${color} /></span>`
+      : html`<span class="badge">Auto · ${st.label}</span>`;
     detail = html`<div class="bar"><i style=${`width:${Math.round(st.progress * 100)}%`}></i></div>`;
   } else if (st.kind === 'single') {
     right = st.done
-      ? btn('check', `Untick ${h.name}`, () => D.bumpHabit(habit, date, -1), 'done', st.manual === 0)
-      : btn(null, `Tick ${h.name}`, () => D.bumpHabit(habit, date, 1));
+      ? btn('check', `Untick ${h.name}`, () => bump(-1), 'done', st.manual === 0)
+      : btn(null, `Tick ${h.name}`, () => bump(1));
   } else {
     detail = html`<div class="segs">${Array.from({ length: st.target }, (_, i) => html`<span class=${i < st.auto ? 'auto' : i < st.count ? 'on' : ''}></span>`)}</div>`;
     right = html`<div class="row" style="gap:8px">
-      <span style="font-size:15px;font-weight:700">${st.count}/${st.target}</span>
-      ${st.manual > 0 && !st.done && btn('minus', `Remove one from ${h.name}`, () => D.bumpHabit(habit, date, -1), 'minus')}
+      <span class="num" style="font-size:15px;font-weight:600">${st.count}/${st.target}</span>
+      ${st.manual > 0 && !st.done && btn('minus', `Remove one from ${h.name}`, () => bump(-1), 'minus')}
       ${st.done
-        ? btn('check', `Remove one from ${h.name}`, () => D.bumpHabit(habit, date, -1), 'done', st.manual === 0)
-        : btn('plus', `Add one to ${h.name}`, () => D.bumpHabit(habit, date, 1))}
+        ? btn('check', `Remove one from ${h.name}`, () => bump(-1), 'done', st.manual === 0)
+        : btn('plus', `Add one to ${h.name}`, () => bump(1))}
     </div>`;
   }
-  return html`<div class="habit" style=${`background:${h.color};color:${fg}`}>
-    <span class="hicon" style=${dark ? 'background:rgba(0,0,0,0.12)' : ''}><${Icon} name=${h.icon} size=${22} stroke=${fg} /></span>
+  return html`<div class=${'habit' + (st.done ? ' is-done' : '') + (shine ? ' shine' : '')} style=${`background-color:${color}`} ...${press}>
+    <span class="hicon"><${Icon} name=${h.icon} size=${22} stroke="#fff" /></span>
     <div class="grow"><div class="hname">${st.title}${st.autoAvailable && html`<span class="tag">1 auto</span>`}</div>${detail}</div>
     ${right}
   </div>`;
 }
 
 // ======================= Today view =======================
-export function TodayView({ date, setDate, syncState }) {
+export function TodayView({ date, setDate, syncState, goEditHabit }) {
   const habits = D.habitsFor(date);
   const done = habits.filter((h) => D.habitStatus(h, date).done).length;
-  const dotColor = { ok: '#34D399', syncing: '#4DA3FF', error: '#F87171', offline: '#71717A', idle: '#71717A' }[syncState?.status] || '#71717A';
-  return html`<div class="view">
-    <${DateHeader} date=${date} setDate=${setDate} right=${html`<span class="sync-dot" title=${'Sync: ' + (syncState?.status || 'idle')} style=${`background:${dotColor}`}></span>`} />
+  const [menu, setMenu] = useState(null);
+  const syncColor = { ok: '#30D158', syncing: '#0A84FF', error: '#FF453A', offline: 'rgba(235,235,245,0.4)', idle: 'rgba(235,235,245,0.4)' }[syncState?.status] || 'rgba(235,235,245,0.4)';
+  const syncIcon = html`<span class="glass-btn" title=${'Sync: ' + (syncState?.status || 'idle')} aria-label=${'Sync status: ' + (syncState?.status || 'idle')} style="position:relative"><${Icon} name="cloud" size=${18} stroke=${syncColor} width=${2.2} />${syncState?.status === 'syncing' && html`<span style="position:absolute;right:7px;top:7px;width:7px;height:7px;border-radius:4px;background:#0A84FF;animation:fade 0.8s ease-in-out infinite alternate"></span>`}</span>`;
+
+  function openMenu(habit, st, at) {
+    const items = [];
+    if (st.kind !== 'auto') {
+      items.push({ label: st.done ? 'Mark not done' : 'Mark done', icon: st.done ? 'undo' : 'check', onClick: () => D.bumpHabit(habit, date, st.done ? -(st.manual || 0) : st.target), disabled: st.done && !st.manual });
+      if (st.kind === 'count') items.push({ label: 'Undo one', icon: 'minus', onClick: () => D.bumpHabit(habit, date, -1), disabled: !st.manual });
+    }
+    if (goEditHabit) items.push({ label: 'Edit habit', icon: 'pen', onClick: () => goEditHabit(habit.id) });
+    if (!items.length) items.push({ label: 'Ticks itself automatically', icon: 'bolt', onClick: () => {}, disabled: true });
+    setMenu({ at, title: habit.data.name, items });
+  }
+
+  return html`<${Page} title=${dayTitle(date)} sub=${daySub(date)} left=${syncIcon} right=${html`<${DateNav} date=${date} setDate=${setDate} />`}>
     <${WeekStrip} date=${date} setDate=${setDate} />
     <${NutritionCard} date=${date} />
     <${WeightCard} date=${date} />
-    <div class="section-h"><h2>${day.DAY_NAMES[day.weekday(date)]} habits</h2><span class="muted" style="font-size:14px">${done} of ${habits.length} done</span></div>
-    <div class="stack" style="gap:10px">
-      ${habits.map((h) => html`<${HabitCard} key=${h.id} habit=${h} date=${date} />`)}
-      ${!habits.length && html`<p class="muted">No habits for this weekday. Add some in the Edit tab.</p>`}
+    <div class="section-h">
+      <h2>Habits</h2>
+      <div class="row" style="gap:8px"><span class="small muted num">${done} of ${habits.length}</span><${Ring} value=${habits.length ? done / habits.length : 0} size=${26} width=${4} /></div>
     </div>
-  </div>`;
+    <div class="stack" style="gap:10px">
+      ${habits.map((h) => html`<${HabitCard} key=${h.id} habit=${h} date=${date} onMenu=${openMenu} />`)}
+      ${!habits.length && html`<p class="muted center" style="padding:20px">No habits for this weekday. Add some in the Edit tab.</p>`}
+    </div>
+    ${habits.length > 0 && html`<p class="small faint center" style="text-align:center">Press and hold a habit for more options</p>`}
+    ${menu && html`<${ContextMenu} ...${menu} onClose=${() => setMenu(null)} />`}
+  </${Page}>`;
 }

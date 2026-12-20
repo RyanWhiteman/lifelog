@@ -1,6 +1,6 @@
 // Offline support: the whole app is cached on first visit and served from the cache after that.
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'lifelog-2.0.2';
+const VERSION = 'lifelog-2.1.0';
 const FILES = [
   './',
   './index.html',
@@ -22,10 +22,6 @@ const FILES = [
   './js/ui/workout.js',
   './js/ui/stats.js',
   './js/ui/edit.js',
-  './fonts/pjs-400.woff2',
-  './fonts/pjs-600.woff2',
-  './fonts/pjs-700.woff2',
-  './fonts/pjs-800.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

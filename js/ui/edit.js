@@ -5,17 +5,19 @@ import * as auth from '../core/auth.js';
 import { APP_VERSION } from '../config.js';
 import * as day from '../core/day.js';
 import * as D from '../domain.js';
-import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num } from './common.js';
+import { Icon, ICONS, COLORS, suggestIcon, toast, fmtW, num, Page, BackButton, Toggle, haptic, habitColor, hapticsOn } from './common.js';
 import { FoodForm, saveFood, Thumb } from './today.js';
 
 const KIND_LABEL = { single: 'Single tick', count: 'Count', auto: 'Auto' };
 const EX_KINDS = { weight: 'Weight × reps', dumbbell: 'Dumbbell (one hand)', weighted_bw: 'Body weight + added', bodyweight: 'Body weight (reps)' };
 
-function Back({ onBack, title, right }) {
-  return html`<div class="head" style="align-items:center">
-    <div class="row"><button class="icon-btn" aria-label="Back" onClick=${onBack}><${Icon} name="left" size=${18} /></button><h1 style="font-size:24px">${title}</h1></div>
-    ${right}
-  </div>`;
+// Sub-pages use an inline iOS navigation bar: back button, centred title, optional action.
+function Back({ onBack, title, right, backLabel = 'Edit' }) {
+  return html`<header class="navbar compact">
+    <div class="nav-left"><${BackButton} label=${backLabel} onClick=${onBack} /></div>
+    <div class="nav-title" style="opacity:1;transform:none">${title}</div>
+    <div class="nav-right">${right}</div>
+  </header>`;
 }
 
 function habitType(h) {
@@ -46,7 +48,7 @@ function HabitEditor({ id, weekday, onBack }) {
     await store.put('habit', { archived: true }, { id });
     onBack();
   }
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title=${existing ? 'Edit habit' : 'New habit'} />
     <section class="card">
       <div class="habit" style=${`background:${h.color}`}>
@@ -65,7 +67,7 @@ function HabitEditor({ id, weekday, onBack }) {
         <button class=${'chip' + (h.kind === 'auto' && h.auto === 'workout' ? ' on' : '')} onClick=${() => set({ kind: 'auto', auto: 'workout' })}>Auto · workout</button>
       </div></div>
       ${h.kind === 'count' && html`<label class="field"><span>Times per day</span><input class="input" inputmode="numeric" value=${h.target} onInput=${(e) => set({ target: e.target.value })} /></label>
-        <div class="between"><span style="font-size:14px">Tick one automatically when finger training is logged on climbing days</span><button class=${'toggle' + (h.autoFinger ? ' on' : '')} role="switch" aria-checked=${Boolean(h.autoFinger)} aria-label="Auto from finger training" onClick=${() => set({ autoFinger: !h.autoFinger })}></button></div>`}
+        <div class="between"><span style="font-size:14px">Tick one automatically when finger training is logged on climbing days</span><${Toggle} on=${h.autoFinger} label="Auto from finger training" onChange=${(v) => set({ autoFinger: v })} /></div>`}
       ${h.kind === 'auto' && html`<p class="small muted">${h.auto === 'protein' ? 'Ticks itself when you reach the protein goal for that day (Edit › Goals).' : 'Ticks itself when you finish the workout, or log a run on a run day.'}</p>`}
       <div class="field"><span>Days</span><div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">
         ${day.DAY_SHORT.map((d, i) => {
@@ -100,8 +102,8 @@ function ScheduleEditor({ dow, onBack }) {
     toast('Schedule saved');
     onBack();
   }
-  const toggleRow = (label, key, hint) => html`<div class="between"><div><div style="font-weight:600">${label}</div>${hint && html`<div class="small muted">${hint}</div>`}</div><button class=${'toggle' + (p[key] ? ' on' : '')} role="switch" aria-checked=${Boolean(p[key])} aria-label=${label} onClick=${() => set({ [key]: !p[key] })}></button></div>`;
-  return html`<div class="view">
+  const toggleRow = (label, key, hint) => html`<div class="between"><div><div style="font-weight:600">${label}</div>${hint && html`<div class="small muted">${hint}</div>`}</div><${Toggle} on=${p[key]} label=${label} onChange=${(v) => set({ [key]: v })} /></div>`;
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title=${day.DAY_NAMES[dow]} />
     <section class="card">
       <label class="field"><span>Name</span><input class="input" value=${p.name} onInput=${(e) => set({ name: e.target.value })} /></label>
@@ -140,11 +142,19 @@ function ExerciseEditor({ id, onBack }) {
     toast('Saved');
     onBack();
   }
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title=${ex ? 'Edit exercise' : 'New exercise'} />
     <section class="card">
       <label class="field"><span>Name</span><input class="input" value=${e.name} onInput=${(ev) => set({ name: ev.target.value })} /></label>
-      <div class="field"><span>How it's logged</span><div class="chips">${Object.entries(EX_KINDS).map(([k, v]) => html`<button class=${'chip' + (e.kind === k ? ' on' : '')} onClick=${() => set({ kind: k })}>${v}</button>`)}</div></div>
+      <div class="field"><span>How it's logged</span><div class="chips">${Object.entries(EX_KINDS).map(([k, v]) => html`<button class=${'chip' + (e.kind === k ? ' on' : '')} onClick=${() => { haptic('select'); set({ kind: k }); }}>${v}</button>`)}</div></div>
+      <div class="field"><span>Muscle group (for strength stats)</span><div class="chips">${D.REGIONS.map((r) => {
+        const on = (e.region || D.guessRegion(e.name)) === r.key;
+        return html`<button class=${'chip' + (on ? ' on' : '')} onClick=${() => { haptic('select'); set({ region: r.key }); }}>${r.label}</button>`;
+      })}</div></div>
+      <div class="field"><span>Split</span><div class="chips">${D.SPLITS.map((s) => {
+        const on = (e.group || '') === s.key;
+        return html`<button class=${'chip' + (on ? ' on' : '')} onClick=${() => { haptic('select'); set({ group: s.key }); }}>${s.label}</button>`;
+      })}</div></div>
       <div class="grid2">
         <label class="field"><span>Sets</span><input class="input" inputmode="numeric" value=${e.sets} onInput=${(ev) => set({ sets: ev.target.value })} /></label>
         <label class="field"><span>Weight step (lb)</span><input class="input" inputmode="decimal" value=${e.increment} onInput=${(ev) => set({ increment: ev.target.value })} /></label>
@@ -160,9 +170,9 @@ function ExerciseEditor({ id, onBack }) {
 
 function ExerciseList({ go, onBack }) {
   const exs = store.all('exercise').sort((a, b) => a.data.name.localeCompare(b.data.name));
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Exercises" right=${html`<button class="btn sm" onClick=${() => go({ page: 'exercise' })}>+ New</button>`} />
-    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${EX_KINDS[e.data.kind]} · ${e.data.sets} sets · ${e.data.repMin}–${e.data.repMax} reps</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`)}</section>
+    <section class="card" style="gap:0">${exs.map((e) => html`<button class="list-row" onClick=${() => go({ page: 'exercise', id: e.id })}><span class="grow"><span style="display:block;font-weight:700">${e.data.name}</span><span class="small muted">${(D.REGIONS.find((r) => r.key === D.regionOf(e.data)) || {}).label} · ${EX_KINDS[e.data.kind]} · ${e.data.sets} × ${e.data.repMin}–${e.data.repMax}</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}</section>
   </div>`;
 }
 
@@ -170,11 +180,11 @@ function ExerciseList({ go, onBack }) {
 function FoodList({ go, onBack }) {
   const [q, setQ] = useState('');
   const foods = D.searchFoods(q);
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Foods & presets" right=${html`<button class="btn sm" onClick=${() => go({ page: 'food' })}>+ New</button>`} />
     <label class="search"><${Icon} name="search" size=${18} stroke="#A1A1AA" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search foods" /></label>
     <section class="card" style="gap:0">
-      ${foods.map((f) => html`<button class="list-row" onClick=${() => go({ page: 'food', id: f.id })}><${Thumb} food=${f.data} /><span class="grow"><span style="display:block;font-weight:700">${f.data.name}</span><span class="small muted">${num(f.data.n?.calories)} kcal · ${num(f.data.n?.protein, 1)} g protein per ${fmtW(f.data.per)} g</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`)}
+      ${foods.map((f) => html`<button class="list-row" onClick=${() => go({ page: 'food', id: f.id })}><${Thumb} food=${f.data} /><span class="grow"><span style="display:block;font-weight:700">${f.data.name}</span><span class="small muted">${num(f.data.n?.calories)} kcal · ${num(f.data.n?.protein, 1)} g protein per ${fmtW(f.data.per)} g</span></span><${Icon} name="right" size=${16} stroke="rgba(235,235,245,0.4)" /></button>`)}
       ${!foods.length && html`<p class="muted small">No foods yet. Add them here or from the Today tab.</p>`}
     </section>
   </div>`;
@@ -182,7 +192,7 @@ function FoodList({ go, onBack }) {
 
 function FoodEditor({ id, onBack }) {
   const f = id ? store.data(id) : null;
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title=${f ? 'Edit food' : 'New food'} />
     <section class="card">
       <${FoodForm} initial=${f || {}} onSave=${async (clean, { photo }) => { await saveFood(clean, photo, id || undefined); toast('Saved'); onBack(); }} />
@@ -196,7 +206,7 @@ function Locations({ onBack }) {
   const locs = store.all('location').sort((a, b) => a.data.name.localeCompare(b.data.name));
   const [name, setName] = useState('');
   const [kind, setKind] = useState('board');
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Boards & gyms" />
     <section class="card">
       ${locs.map((l) => html`<div class="row" style="border-top:1px solid var(--line);padding-top:8px">
@@ -227,7 +237,7 @@ function Goals({ onBack }) {
     toast('Goals saved');
     onBack();
   }
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Goals" />
     <section class="card">
       <div class="card-title"><h2>Protein goal (g)</h2><button class="btn ghost sm" onClick=${() => setG(g.map(() => g[0]))}>Same every day</button></div>
@@ -249,6 +259,7 @@ function Goals({ onBack }) {
 // ======================= Account =======================
 function Account({ onBack, onSignOut }) {
   const s = auth.current() || {};
+  const [vib, setVib] = useState(hapticsOn());
   const [pw, setPw] = useState({ cur: '', next: '', again: '' });
   const [busy, setBusy] = useState(false);
   async function change() {
@@ -265,11 +276,12 @@ function Account({ onBack, onSignOut }) {
       setBusy(false);
     }
   }
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Account" />
     <section class="card">
       <div class="between"><span class="muted">Signed in as</span><b>${s.username}</b></div>
       <div class="between"><span class="muted">App version</span><span>${APP_VERSION}</span></div>
+      <div class="between"><span>Vibrations</span><${Toggle} on=${vib} label="Vibrations" onChange=${(v) => { localStorage.setItem('lifelog.haptics', v ? 'on' : 'off'); setVib(v); if (v) haptic('success'); }} /></div>
     </section>
     <section class="card">
       <h2 style="font-size:17px;font-weight:700">Change password</h2>
@@ -312,10 +324,10 @@ function DataPage({ onBack, syncState }) {
   }
   const st = syncState || {};
   const label = { ok: 'Synced', syncing: 'Syncing…', error: 'Error', offline: 'Offline', idle: 'Waiting', signedout: 'Signed out' }[st.status] || 'Waiting';
-  return html`<div class="view">
+  return html`<div class="view anim-push" style="padding-top:calc(var(--safe-top) + 64px)">
     <${Back} onBack=${onBack} title="Data & sync" />
     <section class="card">
-      <div class="card-title"><h2>Sync</h2><span class="small" style=${`color:${st.status === 'ok' ? '#34D399' : st.status === 'error' ? '#FCA5A5' : '#A1A1AA'}`}>${label}</span></div>
+      <div class="card-title"><h2>Sync</h2><span class="small" style=${`color:${st.status === 'ok' ? '#30D158' : st.status === 'error' ? '#FCA5A5' : '#A1A1AA'}`}>${label}</span></div>
       ${st.error && html`<p class="small" style="color:#FCA5A5">${st.error}</p>`}
       <p class="small muted">Everything saves on this device first and works offline, then syncs to your account whenever you're online. ${st.pending ? `${st.pending} change${st.pending > 1 ? 's' : ''} waiting to sync.` : 'Nothing waiting.'}${st.lastSync ? ` Last synced ${new Date(st.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
       <button class="btn soft" onClick=${() => sync.syncNow()}>Sync now</button>
@@ -350,49 +362,56 @@ function Home({ go, syncState }) {
     await store.put('habit', { order: oa }, { id: b.id });
   }
   const locs = store.all('location').map((l) => l.data.name);
-  const navRow = (icon, bg, stroke, title, sub, page) => html`<button class="nav-row" onClick=${() => go({ page })}><span class="ico-tile" style=${`background:${bg}`}><${Icon} name=${icon} size=${18} stroke=${stroke} /></span><span class="grow"><span class="t" style="display:block">${title}</span><span class="small muted">${sub}</span></span><${Icon} name="right" size=${16} stroke="#71717A" /></button>`;
+  const navRow = (icon, bg, title, sub, page) => html`<button class="group-row" onClick=${() => go({ page })}><span class="ico-tile" style=${`background:${bg}`}><${Icon} name=${icon} size=${17} stroke="#fff" width=${2.2} /></span><span class="grow"><span class="t" style="display:block">${title}</span><span class="small muted">${sub}</span></span><span class="chev"><${Icon} name="right" size=${15} width=${2.4} /></span></button>`;
   const goals = store.setting('proteinGoal', [150]);
   const sameGoal = goals.every((x) => x === goals[0]);
-  return html`<div class="view">
-    <div class="head"><h1>Edit</h1><span class="small muted">Changes keep your history</span></div>
+  return html`<${Page} title="Edit" sub="Changes keep your history">
     <section class="card">
-      <div class="card-title"><h2>Habits</h2><button class="btn sm" onClick=${() => go({ page: 'habit', weekday: wd })}>+ Add habit</button></div>
-      <div class="grid4" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">${day.DAY_SHORT.map((d, i) => html`<button class=${'chip' + (i === wd ? ' on' : '')} style="justify-content:center;padding:0;height:38px;border-radius:12px" aria-pressed=${i === wd} onClick=${() => setWd(i)}>${d[0]}</button>`)}</div>
-      <span class="small muted">${day.DAY_NAMES[wd]} list · tap a habit to change its name, icon, colour, type or days</span>
-      <div>${habits.map((h, i) => html`<div class="row" style="padding:8px 0;border-top:1px solid #26262C">
+      <div class="card-title"><h2>Habits</h2><button class="btn sm" onClick=${() => { haptic('light'); go({ page: 'habit', weekday: wd }); }}>+ Add habit</button></div>
+      <div class="week" style="gap:6px">
+        <span class="week-ind" aria-hidden="true" style=${`transform:translateX(calc(${wd} * (100% + 6px)))`}></span>
+        ${day.DAY_SHORT.map((d, i) => html`<button class=${i === wd ? 'sel' : ''} style="padding:9px 0" aria-pressed=${i === wd} onClick=${() => { if (i !== wd) { haptic('select'); setWd(i); } }}><span class="dd" style="font-size:15px">${d.slice(0, 2)}</span></button>`)}
+      </div>
+      <span class="small muted">${day.DAY_NAMES[wd]} · tap a habit to change its name, icon, colour, type or days</span>
+      <div>${habits.map((h, i) => html`<div class="row" style="padding:8px 0;border-top:0.5px solid var(--sep)">
         <button class="row grow" style="background:none;border:0;padding:0;color:inherit;text-align:left" onClick=${() => go({ page: 'habit', id: h.id })}>
-          <span class="ico-tile" style=${`background:${h.data.color}`}><${Icon} name=${h.data.icon} size=${18} stroke="#fff" /></span>
-          <span class="grow" style="font-size:14px;font-weight:700">${h.data.name}</span>
-          <span class="pill" style="background:#24242B;color:var(--text2);font-size:11px;flex-shrink:0">${habitType(h.data)}</span>
+          <span class="ico-tile" style=${`background:${habitColor(h.data.color)}`}><${Icon} name=${h.data.icon} size=${17} stroke="#fff" /></span>
+          <span class="grow" style="font-size:15px;font-weight:600">${h.data.name}</span>
+          <span class="pill" style="background:var(--card2);color:var(--text2);font-size:12px;flex-shrink:0">${habitType(h.data)}</span>
         </button>
-        <button class="icon-btn sm" aria-label="Move up" onClick=${() => move(i, -1)}><${Icon} name="up" size=${14} /></button>
-        <button class="icon-btn sm" aria-label="Move down" onClick=${() => move(i, 1)}><${Icon} name="down" size=${14} /></button>
+        <button class="icon-btn sm" aria-label="Move up" onClick=${() => { haptic('select'); move(i, -1); }}><${Icon} name="up" size=${14} /></button>
+        <button class="icon-btn sm" aria-label="Move down" onClick=${() => { haptic('select'); move(i, 1); }}><${Icon} name="down" size=${14} /></button>
       </div>`)}</div>
       ${!habits.length && html`<p class="small muted">No habits on ${day.DAY_NAMES[wd]}.</p>`}
     </section>
-    <section class="card" style="gap:4px">
-      <div class="card-title" style="padding-bottom:8px"><h2>Weekly schedule</h2><span class="small muted">Tap a day to edit</span></div>
+    <div class="group-head">Weekly schedule</div>
+    <div class="group">
       ${day.DAY_SHORT.map((d, i) => {
         const p = sched[i] || { name: 'Rest Day' };
         const extras = [p.climb && 'climb', p.finger && 'fingers', p.run && 'run'].filter(Boolean).join(' + ');
-        return html`<button class="list-row" style="padding:9px 0" onClick=${() => go({ page: 'schedule', dow: i })}><span class="muted" style="width:36px;font-size:13px;font-weight:700">${d}</span><span class="grow" style="font-weight:600;font-size:14px">${p.name}${extras ? ` · ${extras}` : ''}</span><${Icon} name="right" size=${14} stroke="#71717A" /></button>`;
+        return html`<button class="group-row plain" onClick=${() => go({ page: 'schedule', dow: i })}><span class="muted" style="width:38px;font-size:14px;font-weight:600">${d}</span><span class="grow" style="font-weight:500">${p.name}${extras ? html` <span class="muted small">· ${extras}</span>` : ''}</span><span class="chev"><${Icon} name="right" size=${15} width=${2.4} /></span></button>`;
       })}
-    </section>
-    <div class="stack">
-      ${navRow('workout', 'rgba(52,211,153,0.18)', '#34D399', 'Exercises', `${store.all('exercise').length} exercises · sets, rep ranges, weight steps`, 'exercises')}
-      ${navRow('food', 'rgba(255,122,69,0.18)', '#FF7A45', 'Foods & presets', `${store.all('food').length} saved foods · photos · USDA lookup`, 'foods')}
-      ${navRow('climb', 'rgba(192,132,252,0.18)', '#C084FC', 'Boards & gyms', locs.length ? locs.join(' · ') : 'Add the places you climb', 'locations')}
-      ${navRow('target', 'rgba(77,163,255,0.18)', '#4DA3FF', 'Goals', `Protein ${sameGoal ? goals[0] + ' g every day' : 'varies by day'} · runs · finger training`, 'goals')}
-      ${navRow('cloud', 'rgba(161,161,170,0.18)', '#E4E4E7', 'Data & sync', syncState?.status === 'error' ? 'Sync error, tap to see' : 'Sync status · USDA key · backup', 'data')}
-      ${navRow('heart', 'rgba(244,114,182,0.18)', '#F472B6', 'Account', `${auth.current()?.username || ''} · password · sign out`, 'account')}
     </div>
-  </div>`;
+    <div class="group-head">Library</div>
+    <div class="group">
+      ${navRow('workout', '#30D158', 'Exercises', `${store.all('exercise').length} exercises · muscles, sets, rep ranges`, 'exercises')}
+      ${navRow('food', '#FF9F0A', 'Foods & presets', `${store.all('food').length} saved foods · photos`, 'foods')}
+      ${navRow('climb', '#BF5AF2', 'Boards & gyms', locs.length ? locs.join(' · ') : 'Add the places you climb', 'locations')}
+      ${navRow('target', '#0A84FF', 'Goals', `Protein ${sameGoal ? goals[0] + ' g every day' : 'varies by day'} · runs · fingers`, 'goals')}
+    </div>
+    <div class="group-head">App</div>
+    <div class="group">
+      ${navRow('cloud', '#8E8E93', 'Data & sync', syncState?.status === 'error' ? 'Sync error, tap to see' : 'Sync status · food lookup · backup', 'data')}
+      ${navRow('person', '#FF375F', 'Account', `${auth.current()?.username || ''} · password · vibrations`, 'account')}
+    </div>
+  </${Page}>`;
 }
 
-export function EditView({ syncState, onSignOut }) {
-  const [stack, setStack] = useState([{ page: 'home' }]);
+export function EditView({ syncState, onSignOut, initial }) {
+  const [stack, setStack] = useState(initial ? [{ page: 'home' }, initial] : [{ page: 'home' }]);
   const cur = stack[stack.length - 1];
   const go = (p) => {
+    haptic('light');
     setStack([...stack, p]);
     window.scrollTo(0, 0);
   };

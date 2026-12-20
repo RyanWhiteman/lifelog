@@ -49,7 +49,7 @@ Nutrient keys (`n.*`): `calories` (kcal), `protein`, `carbs`, `fat`, `fiber`, `s
 - **habitlog** (dated), id `hl:<habitId>:<date>`: `habitId`, `count` (manual ticks that day). Automatic ticks are worked out, not stored: protein from `foodlog` vs the protein goal, workout from `session`/`set`/`run`, finger from `fingerset`.
 
 ### Training
-- **exercise** (definition): `name`, `kind` (`weight` | `dumbbell` (weight of one dumbbell) | `weighted_bw` (added weight; body weight counted in strength estimates) | `bodyweight`), `sets`, `repMin`, `repMax`, `increment` (lb), `group`.
+- **exercise** (definition): `name`, `region` (`chest` | `back` | `shoulders` | `arms` | `legs` | `core`, for strength stats), `group` (split: `push` | `pull` | `legs`), `kind` (`weight` | `dumbbell` (weight of one dumbbell) | `weighted_bw` (added weight; body weight counted in strength estimates) | `bodyweight`), `sets`, `repMin`, `repMax`, `increment` (lb), `group`.
 - **set** (dated), id `set:<date>:<exerciseId>:<index>`: `exerciseId`, `idx` (0-based), `weight` (lb; added weight for body-weight moves), `reps`, `done`.
 - **session** (dated), id `ses:<date>`: workout timer. `startedAt`, `finishedAt`, `durationMs`, `plan`.
 - **run** (dated), id `run:<date>`: `durationSec`, `distance` (miles), `incline` (%), plus its own timer fields `startedAt`, `accMs`.
@@ -63,6 +63,7 @@ Nutrient keys (`n.*`): `calories` (kcal), `protein`, `carbs`, `fat`, `fiber`, `s
 `schedule` (weekday 0–6 → `{name, exercises:[ids], climb, finger, run}`), `proteinGoal` (7 numbers, Sunday first), `runsPerWeek` (`[min, max]`), `grips`, `fingerSetsPerGrip`, `usdaKey`, `startDate`, `seeded`.
 
 ## Derived numbers (domain.js)
+- Strength index: each exercise's best estimated 1-rep max (body weight included for body-weight moves) divided by its own level at the start of the chosen range, × 100; muscle groups, splits and overall average their exercises.
 - Estimated 1-rep max: Epley, `weight × (1 + reps/30)`; for `weighted_bw` the logged body weight is added before and subtracted after.
 - Suggestion: if every set last time hit `repMax`, add `increment` and drop to `repMin`; otherwise same weight, one more rep.
 - Projection: a straight-line trend through the last 12 sessions, slowed by 25%, eight weeks ahead.

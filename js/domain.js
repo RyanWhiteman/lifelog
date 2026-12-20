@@ -2,6 +2,7 @@
 // Pure functions over the store, so the UI (and future apps) can reuse them.
 import * as store from './core/store.js';
 import * as day from './core/day.js';
+import { USDA_KEY } from './config.js';
 
 // ======================= Nutrition =======================
 export const NUTRIENTS = [
@@ -75,21 +76,16 @@ export function searchFoods(q) {
     .sort((a, b) => a.data.name.toLowerCase().indexOf(s) - b.data.name.toLowerCase().indexOf(s));
 }
 
-export async function usdaSearch(query) {
-  const key = store.setting('usdaKey', '') || 'DEMO_KEY';
+// Food lookup: USDA FoodData Central (plain foods) plus Open Food Facts (branded products).
+// Both are asked at once; whichever answers is used, USDA results first.
+async function usdaOnly(query) {
+  const key = store.setting('usdaKey', '') || USDA_KEY || 'DEMO_KEY';
   const base = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key)}`;
-  const limitMsg = key === 'DEMO_KEY'
-    ? 'The shared USDA demo key is busy or used up. Add your own free key in Edit › Data & sync (takes a minute).'
-    : 'USDA says the search limit is used up for now. Try again in an hour.';
-  // 1) simple GET; 2) if the USDA rejects it, the documented POST form
-  let res = await fetch(`${base}&pageSize=12&query=${encodeURIComponent(query)}`).catch(() => null);
+  let res = await fetch(`${base}&pageSize=10&query=${encodeURIComponent(query)}`).catch(() => null);
   if (res && res.status === 400) {
-    res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, pageSize: 12 }) }).catch(() => null);
+    res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, pageSize: 10 }) }).catch(() => null);
   }
-  if (!res) throw new Error(navigator.onLine ? 'Could not reach the USDA database' : 'You are offline. The USDA lookup needs a connection.');
-  if (res.status === 429) throw new Error(limitMsg);
-  if (res.status === 403) throw new Error('USDA did not accept the API key. Check it in Edit › Data & sync.');
-  if (!res.ok) throw new Error(key === 'DEMO_KEY' ? limitMsg : `USDA search failed (${res.status})`);
+  if (!res || !res.ok) throw new Error(res ? `USDA ${res.status}` : 'USDA unreachable');
   const json = await res.json();
   return (json.foods || []).map((f) => {
     const n = {};
@@ -100,8 +96,44 @@ export async function usdaSearch(query) {
       }
     }
     const brand = f.brandName || f.brandOwner || '';
-    return { name: titleCase(f.description), brand, per: 100, n, fdcId: f.fdcId };
+    return { name: titleCase(f.description), brand, per: 100, n, source: 'USDA' };
   });
+}
+
+// Open Food Facts reports per 100 g, minerals in grams.
+const OFF_MAP = [
+  ['calories', 'energy-kcal_100g', 1], ['protein', 'proteins_100g', 1], ['carbs', 'carbohydrates_100g', 1], ['fat', 'fat_100g', 1],
+  ['fiber', 'fiber_100g', 1], ['sugar', 'sugars_100g', 1], ['addedSugar', 'added-sugars_100g', 1], ['satFat', 'saturated-fat_100g', 1],
+  ['transFat', 'trans-fat_100g', 1], ['cholesterol', 'cholesterol_100g', 1000], ['sodium', 'sodium_100g', 1000],
+  ['potassium', 'potassium_100g', 1000], ['calcium', 'calcium_100g', 1000], ['iron', 'iron_100g', 1000],
+  ['magnesium', 'magnesium_100g', 1000], ['vitaminC', 'vitamin-c_100g', 1000], ['vitaminD', 'vitamin-d_100g', 1e6],
+];
+async function offOnly(query) {
+  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=12&fields=product_name,brands,nutriments`;
+  const res = await fetch(url).catch(() => null);
+  if (!res || !res.ok) throw new Error('Open Food Facts unreachable');
+  const json = await res.json();
+  return (json.hits || [])
+    .filter((h) => h.product_name && h.nutriments && h.nutriments['energy-kcal_100g'] != null)
+    .map((h) => {
+      const n = {};
+      for (const [k, src, mult] of OFF_MAP) {
+        const v = Number(h.nutriments[src]);
+        if (Number.isFinite(v)) n[k] = round(v * mult, k === 'calories' ? 0 : 2);
+      }
+      const brand = (Array.isArray(h.brands) ? h.brands[0] : h.brands || '').replace(/^[a-z]{2}:/, '').replace(/-/g, ' ');
+      return { name: h.product_name, brand: titleCase(brand), per: 100, n, source: 'Open Food Facts' };
+    });
+}
+
+export async function usdaSearch(query) {
+  const [u, o] = await Promise.allSettled([usdaOnly(query), offOnly(query)]);
+  const items = [...(u.status === 'fulfilled' ? u.value : []), ...(o.status === 'fulfilled' ? o.value : [])];
+  if (!items.length) {
+    if (!navigator.onLine) throw new Error('You are offline. Food lookup needs a connection.');
+    if (u.status === 'rejected' && o.status === 'rejected') throw new Error('The food databases did not answer. Try again in a bit, or enter the label manually.');
+  }
+  return items;
 }
 
 function titleCase(s = '') {
@@ -375,4 +407,137 @@ export function streak(habit, endDate) {
     if (cur > 2000 || d < '2020-01-01') break;
   }
   return cur;
+}
+
+// ======================= Strength index =======================
+// Each exercise is measured against its own starting point (= 100), so very different lifts
+// (leg press vs curls) can be averaged into one trend for a muscle group, a split or overall.
+export const REGIONS = [
+  { key: 'chest', label: 'Chest', color: '#FF9F0A' },
+  { key: 'back', label: 'Back', color: '#0A84FF' },
+  { key: 'shoulders', label: 'Shoulders', color: '#BF5AF2' },
+  { key: 'arms', label: 'Arms', color: '#FF375F' },
+  { key: 'legs', label: 'Legs', color: '#30D158' },
+  { key: 'core', label: 'Core', color: '#FFD60A' },
+];
+export const SPLITS = [
+  { key: 'push', label: 'Push', color: '#FF9F0A' },
+  { key: 'pull', label: 'Pull', color: '#0A84FF' },
+  { key: 'legs', label: 'Legs', color: '#30D158' },
+];
+export const UPPER = ['chest', 'back', 'shoulders', 'arms'];
+
+export function guessRegion(name = '') {
+  const s = name.toLowerCase();
+  if (/leg|squat|lunge|rdl|deadlift|calf|calves|hip thrust|glute|hamstring|quad|step ?up/.test(s)) return 'legs';
+  if (/sit ?up|crunch|\bab(s|\b)|core|plank|toe.?to|knee raise|leg raise|hollow|russian twist/.test(s)) return 'core';
+  if (/shoulder|delt|lateral|raise|face ?pull|overhead|ohp|military|arnold|shrug/.test(s)) return 'shoulders';
+  if (/pull.?up|chin.?up|\brows?\b|row$|\blats?\b|lat ?pull|pull.?down|\bback\b|deadlift/.test(s)) return 'back';
+  if (/\bcurls?\b|tricep|bicep|pushdown|push.?down|skull|kickback|hammer/.test(s)) return 'arms';
+  if (/press|bench|fly|flye|dip|push.?up|chest|pec/.test(s)) return 'chest';
+  return 'core';
+}
+
+export function regionOf(ex) {
+  return ex.region || guessRegion(ex.name);
+}
+
+export function splitOf(ex, exId) {
+  if (ex.group && SPLITS.some((s) => s.key === ex.group)) return ex.group;
+  const sched = store.setting('schedule', {});
+  for (const d of Object.values(sched)) {
+    if ((d.exercises || []).includes(exId)) {
+      const n = (d.name || '').toLowerCase();
+      if (n.includes('push')) return 'push';
+      if (n.includes('pull')) return 'pull';
+      if (n.includes('leg')) return 'legs';
+    }
+  }
+  const r = regionOf(ex);
+  return r === 'back' ? 'pull' : r === 'legs' ? 'legs' : 'push';
+}
+
+// Strength for one session: best estimated 1RM including body weight for body-weight moves.
+export function sessionStrength(ex, sets, date) {
+  const bw = ex.kind === 'weighted_bw' ? bodyWeightOn(date) || 170 : 0;
+  let best = 0;
+  for (const s of sets) {
+    if (!s.done) continue;
+    const reps = Number(s.reps) || 0;
+    const v = ex.kind === 'bodyweight' ? reps : e1rm((Number(s.weight) || 0) + bw, reps);
+    if (v > best) best = v;
+  }
+  return best;
+}
+
+let seriesCache = { key: '', map: new Map() };
+export function strengthSeries(exId) {
+  // cached per data version: cheap to call many times while rendering
+  const ver = store.version();
+  if (seriesCache.key !== ver) seriesCache = { key: ver, map: new Map() };
+  if (seriesCache.map.has(exId)) return seriesCache.map.get(exId);
+  const ex = store.data(exId);
+  const byDate = new Map();
+  for (const r of store.all('set')) {
+    if (r.data.exerciseId !== exId || !r.data.done) continue;
+    if (!byDate.has(r.date)) byDate.set(r.date, []);
+    byDate.get(r.date).push(r.data);
+  }
+  const out = ex ? [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, sets]) => ({ date, value: sessionStrength(ex, sets, date) })).filter((p) => p.value > 0) : [];
+  seriesCache.map.set(exId, out);
+  return out;
+}
+
+// Index for a set of exercises over a date range. Baseline = each exercise's level at the range start.
+export function strengthIndex(exIds, from, to) {
+  const span = day.daysBetween(from, to);
+  const step = span <= 35 ? 1 : span <= 200 ? 7 : 14;
+  const per = exIds.map((id) => {
+    const s = strengthSeries(id).filter((p) => p.date <= to);
+    if (!s.length) return null;
+    const before = s.filter((p) => p.date <= from);
+    // baseline: best of the last two sessions at/before the start, else the first two in range
+    const basePts = before.length ? before.slice(-2) : s.slice(0, 2);
+    const base = Math.max(...basePts.map((p) => p.value));
+    return base > 0 ? { id, s, base, start: before.length ? from : s[0].date } : null;
+  }).filter(Boolean);
+  if (!per.length) return { points: [], change: null, exercises: [] };
+  const points = [];
+  for (let t = from; t <= to; t = day.addDays(t, step)) points.push(t);
+  if (points[points.length - 1] !== to) points.push(to);
+  const series = [];
+  for (const t of points) {
+    const vals = [];
+    for (const e of per) {
+      if (t < e.start) continue;
+      const upto = e.s.filter((p) => p.date <= t);
+      if (!upto.length) continue;
+      // smooth a little: best of the last two sessions
+      const recent = upto.slice(-2).map((p) => p.value);
+      vals.push((Math.max(...recent) / e.base) * 100);
+    }
+    if (vals.length) series.push({ date: t, value: vals.reduce((a, b) => a + b, 0) / vals.length });
+  }
+  const last = series[series.length - 1];
+  const exercises = per.map((e) => {
+    const upto = e.s.filter((p) => p.date <= to);
+    const cur = Math.max(...upto.slice(-2).map((p) => p.value));
+    return { id: e.id, change: (cur / e.base - 1) * 100, current: cur, sessions: e.s.filter((p) => p.date >= from).length };
+  });
+  return { points: series, change: last ? last.value - 100 : null, exercises };
+}
+
+export function exercisesIn(filter) {
+  return store.all('exercise').filter((e) => filter(e.data, e.id));
+}
+
+export function personalBest(exId) {
+  const ex = store.data(exId);
+  const h = history(exId);
+  if (!ex || !h.length) return null;
+  let best = h[0];
+  for (const x of h) if (x.e1rm > best.e1rm) best = x;
+  let heavy = null;
+  for (const x of h) for (const s of x.sets) if (!heavy || (Number(s.weight) || 0) > heavy.weight) heavy = { weight: Number(s.weight) || 0, reps: s.reps, date: x.date };
+  return { e1rm: best.e1rm, date: best.date, heavy, sessions: h.length };
 }

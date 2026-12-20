@@ -2,6 +2,7 @@
 // changed in the Edit tab; this only runs once on a brand-new device with an empty sheet.
 import * as store from './core/store.js';
 import * as day from './core/day.js';
+import * as D from './domain.js';
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 // Fixed ids, so two devices that both start fresh end up with the same records, not duplicates.
@@ -70,7 +71,7 @@ export async function seedExample() {
   const ids = { push: [], pull: [], legs: [] };
   for (const group of Object.keys(EXERCISES)) {
     for (const [name, kind, sets, repMin, repMax, increment] of EXERCISES[group]) {
-      const r = await store.put('exercise', { name, kind, sets, repMin, repMax, increment, group }, { id: `ex_${slug(name)}` });
+      const r = await store.put('exercise', { name, kind, sets, repMin, repMax, increment, group, region: D.guessRegion(name) }, { id: `ex_${slug(name)}` });
       ids[group].push(r.id);
     }
   }

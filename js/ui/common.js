@@ -1,4 +1,4 @@
-import { html, useEffect, useState } from '../../vendor/preact-htm.js';
+import { html, useEffect, useState, useRef } from '../../vendor/preact-htm.js';
 
 // ---------- Icons (24px stroke icons; habits pick one automatically from their name) ----------
 export const ICONS = {
@@ -47,6 +47,12 @@ export const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
 };
 
 const KEYWORDS = [
@@ -81,16 +87,154 @@ export function suggestIcon(name = '') {
   return 'star';
 }
 
-export const COLORS = ['#0F766E', '#C2410C', '#1565C0', '#7B1FA2', '#AD1457', '#2E7D32', '#B45309', '#4338CA', '#BE123C', '#0E7490', '#4D7C0F', '#6D28D9'];
+
+// iOS-style palette for habit cards (white text stays readable on every colour).
+export const COLORS = ['#0E7C86', '#C75100', '#0060DF', '#7B3FD0', '#C2185B', '#1E7F3E', '#A15C00', '#4B47D6', '#C62828', '#00738A', '#4E7A0E', '#8E2DC2'];
+const OLD_COLORS = { '#0F766E': 0, '#C2410C': 1, '#1565C0': 2, '#7B1FA2': 3, '#AD1457': 4, '#2E7D32': 5, '#B45309': 6, '#4338CA': 7, '#BE123C': 8, '#0E7490': 9, '#4D7C0F': 10, '#6D28D9': 11 };
+export const habitColor = (c) => (c in OLD_COLORS ? COLORS[OLD_COLORS[c]] : c || COLORS[0]);
 
 export function Icon({ name, size = 20, stroke = 'currentColor', width = 2 }) {
   return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${stroke} stroke-width=${width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICONS[name] || ICONS.star }}></svg>`;
 }
 
-// ---------- Bottom sheet ----------
-export function Sheet({ title, onClose, children, tall }) {
+// ---------- Haptics ----------
+// Android: the Vibration API. iPhone (iOS 18+): Safari plays the system tap when a switch-style
+// checkbox is toggled, so we toggle a hidden one. Must run inside a tap handler.
+let hapticLabel = null;
+export const hapticsOn = () => localStorage.getItem('lifelog.haptics') !== 'off';
+export function haptic(kind = 'light') {
+  if (!hapticsOn()) return;
+  try {
+    if (navigator.vibrate && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
+      navigator.vibrate({ light: 8, select: 5, medium: 14, heavy: 24, success: [10, 60, 14], warn: [20, 70, 20] }[kind] || 8);
+      return;
+    }
+    if (!hapticLabel) {
+      hapticLabel = document.createElement('label');
+      hapticLabel.setAttribute('aria-hidden', 'true');
+      hapticLabel.style.cssText = 'position:fixed;left:-200px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.setAttribute('switch', '');
+      input.tabIndex = -1;
+      hapticLabel.appendChild(input);
+      document.body.appendChild(hapticLabel);
+    }
+    hapticLabel.click();
+    if (kind === 'success' || kind === 'heavy' || kind === 'warn') setTimeout(() => hapticLabel.click(), 120);
+  } catch {}
+}
+
+// ---------- Page: navigation bar + large title that collapses into it ----------
+export function Page({ title, sub, left, right, titleRight, children, anim = 'anim-fade', navTitle }) {
+  const ref = useRef();
+  const [compact, setCompact] = useState(false);
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const el = ref.current;
+    if (!el || !('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver(([e]) => setCompact(!e.isIntersecting), { rootMargin: '-56px 0px 0px 0px', threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return html`<div class=${'view ' + anim}>
+    <header class=${'navbar' + (compact ? ' compact' : '')}>
+      <div class="nav-left">${left}</div>
+      <div class="nav-title">${navTitle || title}</div>
+      <div class="nav-right">${right}</div>
+    </header>
+    <div class="large-title" ref=${ref}>
+      <div style="min-width:0">${sub && html`<div class="sub">${sub}</div>`}<h1>${title}</h1></div>
+      ${titleRight}
+    </div>
+    ${children}
+  </div>`;
+}
+
+export function BackButton({ label = 'Back', onClick }) {
+  return html`<button class="back-btn" onClick=${() => { haptic('select'); onClick(); }}><${Icon} name="left" size=${22} width=${2.6} /><span style="overflow:hidden;text-overflow:ellipsis">${label}</span></button>`;
+}
+
+// ---------- Segmented control with a sliding thumb ----------
+export function Segmented({ options, value, onChange, tone = '', label = 'Options' }) {
+  const opts = options.map((o) => (typeof o === 'object' ? o : { value: o, label: o }));
+  const i = Math.max(0, opts.findIndex((o) => o.value === value));
+  return html`<div class=${'segmented ' + tone} role="tablist" aria-label=${label} style=${`--n:${opts.length};--i:${i}`}>
+    <span class="seg-thumb" aria-hidden="true"></span>
+    ${opts.map((o) => html`<button role="tab" aria-selected=${o.value === value} class=${o.value === value ? 'on' : ''} onClick=${() => { if (o.value !== value) { haptic('select'); onChange(o.value); } }}>${o.label}</button>`)}
+  </div>`;
+}
+
+export function Toggle({ on, onChange, label }) {
+  return html`<button class=${'toggle' + (on ? ' on' : '')} role="switch" aria-checked=${Boolean(on)} aria-label=${label} onClick=${() => { haptic('select'); onChange(!on); }}></button>`;
+}
+
+// ---------- Animated number (counts up/down smoothly) ----------
+export function AnimatedNumber({ value, dp = 0, format }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    const end = Number(value) || 0;
+    if (start === end || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      from.current = end;
+      setShown(end);
+      return;
+    }
+    let raf;
+    const t0 = performance.now();
+    const dur = 550;
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      const v = start + (end - start) * e;
+      from.current = v;
+      setShown(v);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  const n = Number(shown) || 0;
+  return format ? format(n) : n.toLocaleString(undefined, { maximumFractionDigits: dp, minimumFractionDigits: 0 });
+}
+
+// ---------- Progress ring ----------
+export function Ring({ value = 0, size = 64, width = 8, color = '#30D158', track = 'rgba(255,255,255,0.12)', children }) {
+  const r = (size - width) / 2;
+  const c = 2 * Math.PI * r;
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => setV(Math.max(0, Math.min(1, value))), 40);
+    return () => clearTimeout(t);
+  }, [value]);
+  return html`<div class="ring-wrap" style=${`width:${size}px;height:${size}px`}>
+    <svg width=${size} height=${size} viewBox=${`0 0 ${size} ${size}`} aria-hidden="true">
+      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${track} stroke-width=${width} />
+      <circle class="ring-arc" cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${color} stroke-width=${width} stroke-linecap="round" stroke-dasharray=${c} stroke-dashoffset=${c * (1 - v)} transform=${`rotate(-90 ${size / 2} ${size / 2})`} />
+    </svg>
+    <div class="ring-label">${children}</div>
+  </div>`;
+}
+
+// ---------- Bottom sheet: spring in, swipe down (or tap outside) to close ----------
+export function Sheet({ title, onClose, children, tall }) {
+  const sheet = useRef();
+  const back = useRef();
+  const drag = useRef(null);
+  const closing = useRef(false);
+  const close = () => {
+    if (closing.current) return;
+    closing.current = true;
+    const el = sheet.current;
+    if (el) {
+      el.style.transition = 'transform 0.28s cubic-bezier(0.4, 0, 0.7, 1)';
+      el.style.transform = 'translateY(105%)';
+    }
+    back.current?.classList.add('closing');
+    setTimeout(onClose, 260);
+  };
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     document.body.classList.add('sheet-open');
     return () => {
@@ -98,14 +242,91 @@ export function Sheet({ title, onClose, children, tall }) {
       document.body.classList.remove('sheet-open');
     };
   }, []);
-  return html`<div class="sheet-backdrop" onClick=${(e) => e.target === e.currentTarget && onClose()}>
-    <div class=${'sheet' + (tall ? ' tall' : '')} role="dialog" aria-modal="true" aria-label=${title}>
-      <span class="sheet-handle"></span>
-      <div class="sheet-head">
-        <h2>${title}</h2>
-        <button class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} name="x" size=${16} width=${2.5} /></button>
+  const down = (e) => {
+    if (e.target.closest('button')) return;
+    drag.current = { y: e.clientY, t: performance.now(), dy: 0 };
+    sheet.current.style.transition = 'none';
+    sheet.current.style.animation = 'none';
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e) => {
+    if (!drag.current) return;
+    const raw = e.clientY - drag.current.y;
+    const dy = raw > 0 ? raw : raw / 6; // rubber-band upward
+    drag.current.dy = raw;
+    sheet.current.style.transform = `translateY(${dy}px)`;
+    if (back.current) back.current.style.opacity = String(Math.max(0.2, 1 - Math.max(0, raw) / 500));
+  };
+  const up = () => {
+    if (!drag.current) return;
+    const { dy, t } = drag.current;
+    drag.current = null;
+    const v = dy / Math.max(1, performance.now() - t);
+    if (dy > 110 || v > 0.55) {
+      haptic('light');
+      close();
+    } else {
+      sheet.current.style.transition = 'transform 0.45s cubic-bezier(0.34, 1.36, 0.64, 1)';
+      sheet.current.style.transform = '';
+      if (back.current) back.current.style.opacity = '';
+    }
+  };
+  return html`<div class="sheet-backdrop" ref=${back} onClick=${(e) => e.target === e.currentTarget && close()}>
+    <div class=${'sheet' + (tall ? ' tall' : '')} ref=${sheet} role="dialog" aria-modal="true" aria-label=${title}>
+      <div class="sheet-grab" onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}>
+        <span class="sheet-handle"></span>
+        <div class="sheet-head">
+          <h2>${title}</h2>
+          <button class="icon-btn sm" aria-label="Close" onClick=${close}><${Icon} name="x" size=${15} width=${2.6} /></button>
+        </div>
       </div>
       <div class="sheet-body">${children}</div>
+    </div>
+  </div>`;
+}
+
+// ---------- Long press + context menu ----------
+export function useLongPress(onLong, ms = 480) {
+  const st = useRef({});
+  const clear = () => clearTimeout(st.current.t);
+  return {
+    onPointerDown: (e) => {
+      if (e.button > 0) return;
+      st.current = { x: e.clientX, y: e.clientY, fired: false };
+      st.current.t = setTimeout(() => {
+        st.current.fired = true;
+        haptic('medium');
+        onLong({ x: st.current.x, y: st.current.y });
+      }, ms);
+    },
+    onPointerMove: (e) => {
+      if (Math.abs(e.clientX - st.current.x) > 8 || Math.abs(e.clientY - st.current.y) > 8) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onPointerLeave: clear,
+    onContextMenu: (e) => e.preventDefault(),
+    onClickCapture: (e) => {
+      if (st.current.fired) {
+        e.stopPropagation();
+        e.preventDefault();
+        st.current.fired = false;
+      }
+    },
+  };
+}
+
+export function ContextMenu({ at, title, items, onClose }) {
+  const w = 250;
+  const left = Math.max(12, Math.min(window.innerWidth - w - 12, at.x - w / 2));
+  const top = Math.max(12, Math.min(window.innerHeight - 60 - items.length * 48, at.y + 12));
+  return html`<div>
+    <div class="ctx-backdrop" onClick=${onClose}></div>
+    <div class="ctx-menu" role="menu" style=${`left:${left}px;top:${top}px`}>
+      ${title && html`<div class="ctx-title">${title}</div>`}
+      ${items.map((it) => html`<button role="menuitem" class=${it.danger ? 'danger' : ''} disabled=${it.disabled} style=${it.disabled ? 'opacity:.4' : ''} onClick=${() => { haptic('select'); onClose(); it.onClick(); }}>
+        <span>${it.label}</span>${it.icon && html`<${Icon} name=${it.icon} size=${18} />`}
+      </button>`)}
     </div>
   </div>`;
 }
@@ -120,22 +341,28 @@ export function useTick(active, ms = 1000) {
   }, [active, ms]);
 }
 
-// ---------- Toast ----------
+// ---------- Toast (iOS-style capsule at the top) ----------
 let toastFn = null;
-export function toast(msg) {
-  toastFn && toastFn(msg);
+export function toast(msg, icon) {
+  toastFn && toastFn({ msg, icon, k: Date.now() });
 }
 export function Toaster() {
-  const [msg, setMsg] = useState('');
+  const [t, setT] = useState(null);
   useEffect(() => {
-    let t;
-    toastFn = (m) => {
-      setMsg(m);
-      clearTimeout(t);
-      t = setTimeout(() => setMsg(''), 2600);
+    let timer;
+    toastFn = (x) => {
+      setT(x);
+      clearTimeout(timer);
+      timer = setTimeout(() => setT(null), 2400);
     };
   }, []);
-  return msg ? html`<div class="toast" role="status">${msg}</div>` : null;
+  return t ? html`<div class="toast" key=${t.k} role="status">${t.icon && html`<${Icon} name=${t.icon} size=${18} stroke="#30D158" width=${2.6} />`}${t.msg}</div>` : null;
+}
+
+export function Delta({ value, unit = '%', dp = 1, invert = false }) {
+  if (value == null || !Number.isFinite(value)) return html`<span class="delta faint">—</span>`;
+  const good = invert ? value < 0 : value >= 0;
+  return html`<span class=${'delta ' + (Math.abs(value) < 0.05 ? '' : good ? 'up' : 'down')}>${value >= 0 ? '▲' : '▼'} ${Math.abs(value).toFixed(dp).replace(/\.0$/, '')}${unit}</span>`;
 }
 
 export const num = (v, dp = 0) => {
