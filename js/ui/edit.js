@@ -75,6 +75,7 @@ function HabitEditor({ id, weekday, onBack }) {
         })}
       </div></div>
       <div class="between"><span><span style="font-weight:600">Misc habit</span><br /><span class="small muted">Grouped with your other misc habits in Stats</span></span><${Toggle} on=${h.category === 'misc'} label="Misc habit" onChange=${(v) => set({ category: v ? 'misc' : null })} /></div>
+      <div class="between"><span><span style="font-weight:600">Adds my supplements to nutrition</span><br /><span class="small muted">Ticking it adds your vitamin list to that day's nutrients</span></span><${Toggle} on=${Boolean(h.supplements)} label="Adds my supplements to nutrition" onChange=${(v) => set({ supplements: v || null })} /></div>
       ${h.kind === 'count' && html`<label class="field"><span>Times per day</span><input class="input" inputmode="numeric" value=${h.target} onInput=${(e) => set({ target: e.target.value })} /></label>
 `}
       ${h.kind === 'auto' && html`<p class="small muted">You tick this yourself. ${h.auto === 'protein' ? "The row shows today's protein next to it as a reminder." : "The row shows today's plan next to it."}</p>`}

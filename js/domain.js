@@ -1,6 +1,7 @@
 // Domain logic: nutrition math, habit rules, training recommendations and stats helpers.
 // Pure functions over the store, so the UI (and future apps) can reuse them.
 import * as store from './core/store.js';
+import { supplementStack } from './supplements.js';
 import * as day from './core/day.js';
 import { USDA_KEY } from './config.js';
 import { factsFor } from './foodfacts.js';
@@ -158,8 +159,24 @@ export function dayRange(date) {
       if (hi > lo) out[k].est = true;
     }
   }
+  const sup = supplementNutrients(date);
+  for (const k of RANGE_KEYS) if (sup[k]) { out[k].lo += sup[k]; out[k].hi += sup[k]; }
   rangeCache.map.set(date, out);
   return out;
+}
+
+// Supplements: a habit with `supplements: true` (the Vitamins habit) adds the stack in
+// js/supplements.js to the day's nutrition once it is ticked done.
+export function supplementsTaken(date) {
+  return store.all('habit').some((h) => h.data.supplements && !h.deleted && habitStatus(h, date).done);
+}
+export function supplementItems(date) {
+  return supplementsTaken(date) ? supplementStack(date) : [];
+}
+export function supplementNutrients(date) {
+  const t = {};
+  for (const it of supplementItems(date)) for (const [k, v] of Object.entries(it.n || {})) t[k] = (t[k] || 0) + (Number(v) || 0);
+  return t;
 }
 
 let totalsCache = { ver: -1, map: new Map() };
@@ -172,6 +189,7 @@ export function dayTotals(date) {
   for (const r of store.onDate('foodlog', date)) {
     for (const [k, v] of Object.entries(logNutrients(r.data))) t[k] = (t[k] || 0) + Number(v || 0);
   }
+  for (const [k, v] of Object.entries(supplementNutrients(date))) t[k] = (t[k] || 0) + v;
   totalsCache.map.set(date, t);
   return t;
 }
@@ -181,7 +199,7 @@ export function nutrientDays(key, from, to) {
   const out = [];
   for (let d = from; d <= to; d = day.addDays(d, 1)) {
     const logs = store.onDate('foodlog', d);
-    if (!logs.length) continue;
+    if (!logs.length && !supplementItems(d).length) continue;
     const t = dayTotals(d);
     const p = { date: d, value: round(t[key] || 0, 2) };
     if (RANGE_KEYS.includes(key)) {
@@ -329,6 +347,12 @@ export function topSources(key, from, to, limit = 6) {
       if (Number.isFinite(v)) parts.push([l.name || 'Quick add', v]);
     }
     for (const [name, v] of parts) m.set(name, (m.get(name) || 0) + v);
+  }
+  for (let dd = from; dd <= to; dd = day.addDays(dd, 1)) {
+    for (const it of supplementItems(dd)) {
+      const v = Number(it.n?.[key]);
+      if (Number.isFinite(v)) m.set(it.name, (m.get(it.name) || 0) + v);
+    }
   }
   return [...m.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, value]) => ({ name, value }));
 }
@@ -677,6 +701,10 @@ export function habitStatus(habit, date) {
   let hint = null;
   if (h.kind === 'auto' && h.auto === 'protein') hint = `${Math.round(dayTotals(date).protein || 0)} / ${proteinGoal(date)} g so far`;
   if (h.kind === 'auto' && h.auto === 'workout') hint = scheduleFor(date).name;
+  if (h.supplements) {
+    const n = supplementStack(date).length;
+    hint = n ? `Adds ${n} supplement${n === 1 ? '' : 's'} to nutrition` : 'Adds to nutrition once your list is in';
+  }
   return { kind: h.kind === 'count' ? 'count' : 'single', count, manual, auto, target, done: count >= target, progress: count / target, autoAvailable: Boolean(h.autoFinger && !byHand && scheduleFor(date).finger), title: h.name, hint };
 }
 
@@ -933,7 +961,7 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 3;
+export const DAILY_V = 4;
 export function dailySummary(date) {
   const t = dayTotals(date);
   const rg = dayRange(date);
@@ -983,6 +1011,8 @@ export function dailySummary(date) {
     routine: ses?.routine || (sets[0]?.data.routine ?? null),
     fingerRoutine: fingerSets(date).find((s) => s.routine)?.routine || null,
     miscDone: habits.filter((h) => isMisc(h) && habitStatus(h, date).done).length,
+    supplementsTaken: supplementsTaken(date),
+    supplements: supplementItems(date).map((it) => it.name).join(', '),
     miscTotal: habits.filter(isMisc).length,
   };
   // one column per counted thing, e.g. tally_cigarettes, tally_drinks

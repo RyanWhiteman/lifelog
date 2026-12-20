@@ -192,6 +192,14 @@ export async function migrate() {
       await store.setSetting('misc34', true);
     }
   }
+  // 3.4.3: Skin care (twice a day) and Vitamins (ticking it adds js/supplements.js to nutrition)
+  if (hasOwnerRoutine() && !store.setting('habits343', false)) {
+    let order = Math.max(0, ...store.all('habit').map((h) => Number(h.data.order) || 0)) + 1;
+    const today = day.today();
+    if (!store.get('habit_skin-care')) await store.put('habit', { name: 'Skin care', kind: 'count', target: 2, icon: 'sparkle', iconAuto: false, color: '#32ADE6', days: ALL_DAYS, order: order++, startOn: today, manualFrom: today }, { id: 'habit_skin-care' });
+    if (!store.get('habit_vitamins')) await store.put('habit', { name: 'Vitamins', kind: 'single', target: 1, icon: 'pill', iconAuto: false, color: '#FF9500', days: ALL_DAYS, order: order++, startOn: today, manualFrom: today, supplements: true }, { id: 'habit_vitamins' });
+    await store.setSetting('habits343', true);
+  }
   // 3.4.2: rename decline sit ups (same record, so history stays)
   const ds = store.get('ex_weighted-decline-sit-ups');
   if (ds && !ds.deleted && ds.data.name === 'Weighted Decline Sit Ups') await store.put('exercise', { name: 'Weighted Twisting Decline Sit Ups' }, { id: ds.id });
