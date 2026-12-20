@@ -190,6 +190,12 @@ export async function migrate() {
       await store.setSetting('misc34', true);
     }
   }
+  // 3.4.1: the owner asked to delete everything before Dec 20, 2026 (yesterday's workout and the
+  // habits it marked missed). Fixed date, runs once; deleted rows stay in the sheet marked deleted.
+  if (hasOwnerRoutine() && day.today() >= '2026-12-20' && !store.setting('cleared20261220', false)) {
+    await D.clearBefore('2026-12-20');
+    await store.setSetting('cleared20261220', true);
+  }
   // 3.1.0: one summary row per day for the sheet's `daily` tab (rebuilt when DAILY_V changes).
   if (store.setting('dailyV', 0) !== D.DAILY_V) {
     const dates = [...new Set(store.everything().filter((r) => r.date && r.type !== 'daily' && !r.deleted).map((r) => r.date))];

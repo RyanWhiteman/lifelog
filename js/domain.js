@@ -998,8 +998,14 @@ export function dailySummary(date) {
 export async function refreshDaily(dates) {
   const list = dates || [...new Set(store.dirtyRecords().filter((r) => r.date && r.type !== 'daily').map((r) => r.date))];
   let n = 0;
+  const start = store.setting('startDate', null);
   for (const date of list) {
     try {
+      // cleared or before you started: no summary row
+      if (start && date < start) {
+        if (store.get(`daily:${date}`) && !store.get(`daily:${date}`).deleted) await store.remove(`daily:${date}`);
+        continue;
+      }
       const next = dailySummary(date);
       const prev = store.data(`daily:${date}`);
       if (JSON.stringify(prev) !== JSON.stringify(next)) {
