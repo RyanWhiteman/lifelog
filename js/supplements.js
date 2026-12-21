@@ -25,6 +25,18 @@ export const SUPPLEMENT_STACKS = [
       },
     ],
   },
+  {
+    from: '2026-12-20', // stopped Nature Made D3 5000 IU
+    items: [
+      { name: "Wiley's Finest Wild Alaskan Fish Oil", dose: '2 softgels (label serving)', n: { calories: 10, fat: 1, cholesterol: 0 }, extra: { fishOilMg: 900, epaMg: 360, dhaMg: 270 } },
+      { name: 'Nature Bell Magnesium Glycinate', dose: '1 capsule', n: { magnesium: 90, vitaminC: 20 }, extra: { magnesiumGlycinateMg: 500 } },
+      {
+        name: "Ancient Nutrition Men's Once Daily", dose: '1 capsule',
+        n: { vitaminA: 2925, vitaminC: 27.5, vitaminD: 100, vitaminE: 24, vitaminK: 45, thiamin: 2.1, riboflavin: 5.1, niacin: 6, vitaminB6: 15.7, folate: 900, vitaminB12: 10, calcium: 26, iron: 3, magnesium: 13, zinc: 10, selenium: 100 },
+        extra: { biotinMcg: 150, pantothenicAcidMg: 7, manganeseMg: 1, chromiumMcg: 200, mensBlendMg: 127 },
+      },
+    ],
+  },
 ];
 
 export function supplementStack(date) {
