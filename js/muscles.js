@@ -34,7 +34,7 @@ export const MUSCLES = {
 };
 
 // key = exercise name in lower case
-const CATALOG = {
+export const CATALOG = {
   'flat dumbbell press': { primary: ['pec_mid', 'pec_upper'], secondary: ['front_delt', 'triceps'], note: 'Flat pressing works the whole chest, mostly the sternal (mid/lower) fibres.' },
   'seated shoulder press': { primary: ['front_delt', 'side_delt'], secondary: ['triceps', 'traps_upper', 'pec_upper'], note: 'Front delts drive the press; side delts and triceps help lock out.' },
   dips: { primary: ['pec_mid', 'triceps'], secondary: ['front_delt'], note: 'Leaning forward shifts work to the lower chest; staying upright shifts it to the triceps.' },

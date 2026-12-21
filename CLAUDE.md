@@ -4,6 +4,23 @@ This repository is the owner's personal tracker (nutrition, habits, workouts, cl
 The owner asks for changes in chat; Claude edits this repo and pushes to `main`. GitHub Pages
 redeploys automatically, and the app shows "Update ready" to everyone using it.
 
+## Which chat are you? (the owner uses three)
+- **Build chat**: new features, UI, fixes, refactors. This file is your guide.
+- **Update chat** ("update", new foods/exercises/habits/supplements): follow `docs/UPDATE.md`. Data-only edits
+  (`js/foodfacts.js`, `js/muscles.js`, `js/changes.js`, `js/supplements.js`); no UI work.
+- **Study chat** (questions about his results): follow `docs/STUDY.md`. Reads data, changes no app code, and
+  keeps its findings in the chat only (this repo is public: nothing personal goes in it).
+All three share this repo, the sheet, `DATA.md`, `SCHEMA.md` and `CHANGELOG.md`. Add a line to `CHANGELOG.md`
+with every pushed version so the other chats know what changed.
+
+## Fast path
+- `node dev/validate.mjs`: static checks in seconds (nutrient/muscle keys, sw.js FILES, versions, change list).
+- `dev/bump.sh` (patch) / `dev/bump.sh minor`: bumps `js/config.js` AND `sw.js` together.
+- `dev/up.sh --fresh`: serves a test copy on :8765 (accounts `t<digits>` count as the owner) + mock server on :8766.
+- `dev/check.sh`: validate + core browser tests (`dev/check.sh all`, or name tests: `dev/check.sh flow v34`).
+  Tests live in `dev/tests/`; copy one as a template for a new feature (they pin the clock with `sunclock.py`/`satclock.py`).
+- Owner data changes (new habit, rename/move an exercise, stop a habit) go in `js/changes.js`, not new migration code.
+
 ## How it fits together
 - Static app, no build step: `index.html`, `css/app.css`, `js/**` (ES modules), `vendor/preact-htm.js` (Preact + htm).
 - `js/core/store.js`: every piece of data is a record `{id, type, date, data, createdAt, updatedAt, deleted}` in IndexedDB (one database per account: `lifelog_<userId>`). See `SCHEMA.md`.
@@ -15,10 +32,10 @@ redeploys automatically, and the app shows "Update ready" to everyone using it.
 ## Every change, every time
 1. Make the change. Keep the native iOS, health-dashboard style in BOTH themes. Colours come only from the CSS variables at the top of `css/app.css` (`--bg`, `--card`, `--card2`, `--text`, `--muted`, `--faint`, `--green`/`--blue`/… and their `-text` partners); never hard-code a neutral colour, and check new screens in light and dark (Edit › Account › Appearance, or `color_scheme` in Playwright). Big numbers use the rounded font (`.rnd`, `.hc-val`, `.headline .v`). Building blocks in `js/ui/common.js`: `Page` (large title that collapses into the nav bar), `HC` (summary card: coloured label, big number, small chart), `Headline` (detail-page header), `Segmented`, `Toggle`, `Sheet` (swipe to close), `ContextMenu` (long press), `Ring`, spring animations, `haptic()` (every button already gets a light tap; call `haptic('success' | 'warn' | 'medium')` where the moment deserves more). Charts take hex colours and pass them through `tc()` for light mode.
 2. If you add a new file that the app loads, add it to `FILES` in `sw.js`.
-3. Bump the version in **both** `js/config.js` (`APP_VERSION`) and `sw.js` (`VERSION = 'lifelog-<same version>'`). Without the `sw.js` bump, phones keep the old version.
+3. Bump the version with `dev/bump.sh` (it changes **both** `js/config.js` and `sw.js`; without the `sw.js` bump, phones keep the old version).
 4. Never rename record types or fields that already hold data. Add new fields instead, and handle old records that lack them. Update `SCHEMA.md` when you add types or fields.
-5. Test before pushing: serve the folder (`python3 -m http.server`), load it in headless Chrome at 402×874, sign in against a mock or the real server, and check the browser console for errors.
-6. Commit with a clear message and push to `main`. Tell the owner what changed and that the app will show "Update ready".
+5. Test before pushing: `dev/check.sh` (plus a new test in `dev/tests/` for new features: headless Chrome at 402×874 against the mock server, console must be clean).
+6. Add a line to `CHANGELOG.md`, commit with a clear message and push to `main`. Confirm the live version (`https://ryanwhiteman.github.io/lifelog/js/config.js` in the cloud browser; the shell can't reach github.io). Tell the owner what changed and that the app will show "Update ready".
 
 ## Server changes (`apps-script/Code.gs`)
 Claude cannot deploy Apps Script. If `Code.gs` must change, keep it backward compatible, push it, then tell the owner:

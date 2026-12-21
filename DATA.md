@@ -36,26 +36,8 @@ joins. Go to the detailed tabs only for what it doesn't hold:
 - **Strength:** compare an exercise with itself (estimated 1RM, Epley: `w × (1 + reps/30)`; add body
   weight for `weighted_bw`). The app's strength index sets each exercise's start of range to 100.
 
-## Research passes (done by Claude in this repo, when the owner asks)
-The owner's sheet: https://docs.google.com/spreadsheets/d/1_U71GY_ijYJU2xowaSR7cVgTeia8WWT4wfr9D_ZS6QA
-(shared as "anyone with the link can view"). Read a tab without any connector with WebFetch on
-`https://docs.google.com/spreadsheets/d/1_U71GY_ijYJU2xowaSR7cVgTeia8WWT4wfr9D_ZS6QA/gviz/tq?tqx=out:csv&sheet=food`
-(and `sheet=exercise`). The sheet is written by the app; never write to it directly.
-
-When the owner says "do the research pass" (or similar), with no other detail:
-1. **Foods:** rows in `food` with `needsReview` TRUE. Use `name` + `brand` + `notes` to find the exact
-   product label or restaurant nutrition page; fall back to USDA FoodData Central. **Confirm the match**
-   with the owner's own `n.calories`, `n.protein` and `per` (grams; `gramsUnknown` TRUE means one serving
-   of unknown weight). If nothing matches exactly, use the closest product (or USDA generic) and say so. **Never leave a gap:** when a value isn't published, make a best calculated estimate (from similar products, or from the calories left after the known macros) and list those keys in `estimated: [...]` on the entry. The owner asked for estimates over blanks (2026-12-21).
-   Add the values to `FOOD_FACTS` in `js/foodfacts.js` (format at the top of that file) with `matchedAs`
-   and `source`. Don't include nutrients that vary by brand when the brand is unknown.
-   Every logged day picks them up, and the migration in `seed.js` clears `needsReview` automatically
-   (it sets `researchedAs`, `researchSource`, `researchedOn` on the food).
-2. **Exercises:** rows in `exercise` with `needsReview` TRUE. Add primary/secondary muscles to
-   `CATALOG` in `js/muscles.js` (keyed by lower-case name); the same migration clears `needsReview`
-   and sets `region`. Make sure `regionOf()` in `domain.js` guesses the right region from the name.
-3. Bump the version, test (`tests/v342.py` is a template), push, and report each match with its source
-   and anything uncertain.
+## Research passes
+The full procedure (sheet link, how to read rows, research rules, shipping) is in `docs/UPDATE.md`.
 
 ## Adding an integration (Apple Health steps, Google Calendar tasks, …)
 Write ordinary records; the app and the sheet need no changes to show them.

@@ -7,6 +7,7 @@ import * as auth from './core/auth.js';
 import { isOwner } from './config.js';
 import { factsFor } from './foodfacts.js';
 import { musclesFor } from './muscles.js';
+import { CHANGES } from './changes.js';
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 // Fixed ids, so two devices that both start fresh end up with the same records, not duplicates.
@@ -225,10 +226,63 @@ export async function migrate() {
     await D.clearBefore('2026-12-20');
     await store.setSetting('cleared20261220', true);
   }
+  // js/changes.js: declarative one-time changes from the update chat (owner only).
+  if (hasOwnerRoutine()) await applyChanges();
   // 3.1.0: one summary row per day for the sheet's `daily` tab (rebuilt when DAILY_V changes).
   if (store.setting('dailyV', 0) !== D.DAILY_V) {
     const dates = [...new Set(store.everything().filter((r) => r.date && r.type !== 'daily' && !r.deleted).map((r) => r.date))];
     await D.refreshDaily(dates);
     await store.setSetting('dailyV', D.DAILY_V);
+  }
+}
+
+// Applies each entry of CHANGES (js/changes.js) once, in order; ids are remembered in `changesApplied`.
+// An entry that fails is skipped (and retried on the next start) so one bad entry can't block the rest.
+export async function applyChanges(list = CHANGES) {
+  const done = new Set(store.setting('changesApplied', []));
+  const today = day.today();
+  const schedule = () => ({ ...store.setting('schedule', {}) });
+  for (const c of list) {
+    if (!c || !c.id || done.has(c.id)) continue;
+    try {
+      if (c.type === 'addHabit') {
+        const h = c.habit; const id = h.id || `habit_${slug(h.name)}`;
+        if (!store.get(id) || store.get(id).deleted) {
+          const order = Math.max(0, ...store.all('habit').map((r) => Number(r.data.order) || 0)) + 1;
+          const { id: _x, ...data } = h;
+          await store.put('habit', { kind: 'single', target: 1, days: ALL_DAYS, iconAuto: !h.icon, order, startOn: today, manualFrom: today, ...data }, { id });
+        }
+      } else if (c.type === 'editHabit') {
+        if (store.get(c.habitId)) await store.put('habit', c.set, { id: c.habitId });
+      } else if (c.type === 'stopHabit') {
+        if (store.get(c.habitId)) await store.put('habit', { endedOn: c.on || today, archived: true }, { id: c.habitId });
+      } else if (c.type === 'addExercise') {
+        const e = c.exercise; const id = e.id || `ex_${slug(e.name)}`;
+        if (!store.get(id) || store.get(id).deleted) {
+          const { id: _x, ...data } = e;
+          await store.put('exercise', { sets: 3, repMin: 8, repMax: 12, increment: 5, ...data, region: data.region || D.regionOf({ name: e.name, group: e.group }) }, { id });
+        }
+        if (c.toDays) {
+          const s = schedule();
+          for (const k of Object.keys(s)) if (s[k] && s[k].name === c.toDays && !(s[k].exercises || []).includes(id)) s[k] = { ...s[k], exercises: [...(s[k].exercises || []), id] };
+          await store.setSetting('schedule', s);
+        }
+      } else if (c.type === 'editExercise') {
+        if (store.get(c.exerciseId)) await store.put('exercise', c.set, { id: c.exerciseId });
+      } else if (c.type === 'removeExercise') {
+        const s = schedule();
+        for (const k of Object.keys(s)) if (s[k] && (!c.fromDays || s[k].name === c.fromDays)) s[k] = { ...s[k], exercises: (s[k].exercises || []).filter((x) => x !== c.exerciseId) };
+        await store.setSetting('schedule', s);
+      } else if (c.type === 'setSetting') {
+        await store.setSetting(c.key, c.value);
+      } else {
+        console.warn('Unknown change type', c);
+        continue;
+      }
+      done.add(c.id);
+      await store.setSetting('changesApplied', [...done]);
+    } catch (err) {
+      console.warn('Change failed, will retry next start:', c.id, err);
+    }
   }
 }
