@@ -77,8 +77,8 @@ export const FOOD_FACTS = {
   },
   // 180 kcal / 4 g protein matches the White Creme tree pack (1.2 oz, 34 g); the milk chocolate one is 170 kcal.
   "reece's trees": {
-    perServing: true, servingGrams: 34, matchedAs: "Reese's White Creme Peanut Butter Trees (1.2 oz pack, 34 g)", source: 'Hannaford / Lowes Foods label; Carb Manager',
-    n: { fat: 11, satFat: 3.5, transFat: 0, cholesterol: 0, sodium: 130, carbs: 18, fiber: 1, sugar: 15 },
+    perServing: true, servingGrams: 34, matchedAs: "Reese's White Creme Peanut Butter Trees (1.2 oz pack, 34 g)", source: 'HEB / Hannaford / Giant label',
+    n: { fat: 11, satFat: 3.5, transFat: 0, cholesterol: 0, sodium: 130, carbs: 18, fiber: 1, sugar: 15, addedSugar: 14, vitaminD: 0, calcium: 52, iron: 0.72, potassium: 94 },
   },
   // Oikos Pro Mixed Berry, 5.3 oz (150 g): 130 kcal, 20 g protein — exact match. %DV converted to amounts.
   'oikos pro (mixed berry)': {
@@ -115,7 +115,18 @@ export const FOOD_FACTS = {
     per: 100, matchedAs: 'Beef tenderloin steak, trimmed, broiled', source: 'USDA FoodData Central (SR Legacy) via ReciPal',
     n: { fat: 11, satFat: 4.5, monoFat: 4.5, cholesterol: 86, sodium: 56, carbs: 0, fiber: 0, sugar: 0, calcium: 20, iron: 1.8, potassium: 340, magnesium: 25, phosphorus: 210, zinc: 4.9, selenium: 30, vitaminE: 0.4, vitaminK: 2, thiamin: 0.1, riboflavin: 0.1, niacin: 7.3, vitaminB6: 0.6, folate: 10, vitaminB12: 1.6, vitaminD: 0.2 },
   },
+  // See's dark chocolates (owner said See's; which piece is unknown). 2 pieces (34 g) are 160 kcal, so 84 kcal is
+  // about 1 piece (~18 g): label values scaled by 84/160. Not on the label, estimated from similar dark chocolate:
+  // addedSugar, iron (label says <1 mg), potassium, magnesium; vitaminA assumes the listed 100 is IU.
+  'dark chocolate': {
+    perServing: true, servingGrams: 18, matchedAs: "See's Candies Dark Chocolates (about 1 piece, ~18 g)", source: "CalorieKing copy of the See's label, scaled to 84 kcal",
+    estimated: ['addedSugar', 'iron', 'potassium', 'magnesium', 'vitaminA'],
+    n: { protein: 1, fat: 5.3, satFat: 2.4, transFat: 0, cholesterol: 5, sodium: 21, carbs: 10, fiber: 1, sugar: 8.4, addedSugar: 8, calcium: 10, iron: 0.4, potassium: 75, magnesium: 20, vitaminA: 16, vitaminC: 0 },
+  },
 };
+
+// Same food, typed on the phone with a curly apostrophe.
+FOOD_FACTS['reece’s trees'] = FOOD_FACTS["reece's trees"];
 
 export function factsFor(name) {
   return FOOD_FACTS[String(name || '').trim().toLowerCase()] || null;

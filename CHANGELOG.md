@@ -1,6 +1,7 @@
 # Changelog
 One line per version, newest first. Every chat adds its line when it pushes.
 
+- 3.5.1 (2026-12-21) Foods: See's dark chocolate (new); Reece’s trees now matches the curly apostrophe and has added sugar, calcium, iron, potassium.
 - 3.5.0 (2026-12-21) Three-chat setup: docs/UPDATE.md, docs/STUDY.md; js/changes.js (declarative habit/exercise changes); dev/ tools (up.sh, check.sh, bump.sh, validate.mjs) and tests in the repo.
 - 3.4.7 (2026-12-21) Missing label values are estimated (marked `estimated`); Quest Cinnabon sodium etc., Oikos carbs.
 - 3.4.6 (2026-12-21) Research pass: 12 foods (Quest, Built, Enjoy, Reese's, Oikos, Ghost, berries, cherries, apple, filet).
