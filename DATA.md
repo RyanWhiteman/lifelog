@@ -46,7 +46,7 @@ When the owner says "do the research pass" (or similar), with no other detail:
 1. **Foods:** rows in `food` with `needsReview` TRUE. Use `name` + `brand` + `notes` to find the exact
    product label or restaurant nutrition page; fall back to USDA FoodData Central. **Confirm the match**
    with the owner's own `n.calories`, `n.protein` and `per` (grams; `gramsUnknown` TRUE means one serving
-   of unknown weight). If nothing matches within about 10%, skip that food and tell the owner.
+   of unknown weight). If nothing matches exactly, use the closest product (or USDA generic) and say so. **Never leave a gap:** when a value isn't published, make a best calculated estimate (from similar products, or from the calories left after the known macros) and list those keys in `estimated: [...]` on the entry. The owner asked for estimates over blanks (2026-12-21).
    Add the values to `FOOD_FACTS` in `js/foodfacts.js` (format at the top of that file) with `matchedAs`
    and `source`. Don't include nutrients that vary by brand when the brand is unknown.
    Every logged day picks them up, and the migration in `seed.js` clears `needsReview` automatically

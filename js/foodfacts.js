@@ -55,7 +55,10 @@ export const FOOD_FACTS = {
   // Quest Cinnabon Tortilla Style Protein Chips, 1 bag (32 g): 150 kcal, 18 g protein — exact match. Sodium not published yet.
   'quest chips (cinnabon)': {
     perServing: true, servingGrams: 32, matchedAs: 'Quest Cinnabon Tortilla Style Protein Chips (1 bag, 1.1 oz)', source: 'Quest launch release; Stack3d; Amazon listing',
-    n: { fat: 5, carbs: 7, fiber: 1, sugar: 3 },
+    // Estimated (not on any published label yet), from the other Quest tortilla chips (280–350 mg sodium,
+    // ~150 mg calcium) adjusted down for a sweet seasoning: sodium, satFat, cholesterol, calcium, potassium, addedSugar.
+    estimated: ['sodium', 'satFat', 'cholesterol', 'calcium', 'potassium', 'addedSugar'],
+    n: { fat: 5, carbs: 7, fiber: 1, sugar: 3, addedSugar: 2, sodium: 220, satFat: 1, cholesterol: 5, calcium: 150, potassium: 40 },
   },
   // Built Puff Caramel Apple, 1 bar: 150 kcal, 16 g protein — exact match.
   'built puff (caramel apple)': {
@@ -80,7 +83,9 @@ export const FOOD_FACTS = {
   // Oikos Pro Mixed Berry, 5.3 oz (150 g): 130 kcal, 20 g protein — exact match. %DV converted to amounts.
   'oikos pro (mixed berry)': {
     perServing: true, servingGrams: 150, matchedAs: 'Oikos Pro Mixed Berry cup (5.3 oz, 150 g)', source: 'Target, Stop & Shop, Lowes Foods, HEB labels',
-    n: { fat: 3, satFat: 2.5, transFat: 0, cholesterol: 25, sodium: 45, fiber: 0, sugar: 3, addedSugar: 0, vitaminD: 2, calcium: 195, iron: 0, potassium: 188, riboflavin: 0.26, vitaminB6: 0.34, vitaminB12: 1.2 },
+    // carbs estimated from the calories left after protein and fat: 130 - 20×4 - 3×9 ≈ 23 kcal ≈ 6 g.
+    estimated: ['carbs'],
+    n: { carbs: 6, fat: 3, satFat: 2.5, transFat: 0, cholesterol: 25, sodium: 45, fiber: 0, sugar: 3, addedSugar: 0, vitaminD: 2, calcium: 195, iron: 0, potassium: 188, riboflavin: 0.26, vitaminB6: 0.34, vitaminB12: 1.2 },
   },
   // Ghost Protein Cereal x Lucky Charms, 1 1/4 cup (41 g): 170 kcal, 17 g protein — exact match.
   'ghost lucky charms': {
