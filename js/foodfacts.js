@@ -51,6 +51,65 @@ export const FOOD_FACTS = {
     per: 100, matchedAs: 'Tuna, light, canned in water, drained (100 g)', source: 'USDA FoodData Central (SR Legacy)',
     n: { fat: 0.82, satFat: 0.23, monoFat: 0.16, polyFat: 0.34, cholesterol: 30, carbs: 0, fiber: 0, sugar: 0, potassium: 237, calcium: 11, iron: 1.53, magnesium: 27, phosphorus: 163, zinc: 0.77, selenium: 80.4, vitaminA: 17, vitaminE: 0.33, thiamin: 0.03, riboflavin: 0.07, niacin: 13.28, vitaminB6: 0.33, folate: 4, vitaminB12: 2.99 },
   },
+  // ---- researched 2026-12-21 ----
+  // Quest Cinnabon Tortilla Style Protein Chips, 1 bag (32 g): 150 kcal, 18 g protein — exact match. Sodium not published yet.
+  'quest chips (cinnabon)': {
+    perServing: true, servingGrams: 32, matchedAs: 'Quest Cinnabon Tortilla Style Protein Chips (1 bag, 1.1 oz)', source: 'Quest launch release; Stack3d; Amazon listing',
+    n: { fat: 5, carbs: 7, fiber: 1, sugar: 3 },
+  },
+  // Built Puff Caramel Apple, 1 bar: 150 kcal, 16 g protein — exact match.
+  'built puff (caramel apple)': {
+    perServing: true, matchedAs: 'Built Puff Caramel Apple protein bar (1 bar)', source: 'Vitamin Shoppe label listing',
+    n: { fat: 2.5, satFat: 2, transFat: 0, cholesterol: 0, sodium: 100, carbs: 14, fiber: 0, sugar: 8, addedSugar: 6, vitaminD: 0, calcium: 60, iron: 0.5, potassium: 40 },
+  },
+  // Enjoy Premium Beef Jerky, 1 oz (28 g): 80 kcal, 14 g protein — exact match.
+  'enjoy premium beef jerky': {
+    per: 28, matchedAs: 'Enjoy Premium Beef Jerky (1 oz, 28 g)', source: 'nutritionvalue.org copy of the Enjoy label',
+    n: { fat: 1, satFat: 0.1, cholesterol: 10, sodium: 610, carbs: 4, fiber: 0, sugar: 3, iron: 1.44, vitaminC: 1.2 },
+  },
+  // Large apple with skin; USDA raw apple per 100 g, scaled to your 110 kcal serving (about 212 g).
+  'apple (large)': {
+    perServing: true, servingGrams: 212, matchedAs: 'Apple, raw, with skin, 1 large (~212 g)', source: 'USDA FoodData Central (SR Legacy)',
+    n: { protein: 0.55, fat: 0.36, carbs: 29.3, fiber: 5.1, sugar: 22, vitaminC: 9.8, vitaminK: 4.7, potassium: 227, calcium: 13, magnesium: 11, iron: 0.25, vitaminA: 6, folate: 6, sodium: 2 },
+  },
+  // 180 kcal / 4 g protein matches the White Creme tree pack (1.2 oz, 34 g); the milk chocolate one is 170 kcal.
+  "reece's trees": {
+    perServing: true, servingGrams: 34, matchedAs: "Reese's White Creme Peanut Butter Trees (1.2 oz pack, 34 g)", source: 'Hannaford / Lowes Foods label; Carb Manager',
+    n: { fat: 11, satFat: 3.5, transFat: 0, cholesterol: 0, sodium: 130, carbs: 18, fiber: 1, sugar: 15 },
+  },
+  // Oikos Pro Mixed Berry, 5.3 oz (150 g): 130 kcal, 20 g protein — exact match. %DV converted to amounts.
+  'oikos pro (mixed berry)': {
+    perServing: true, servingGrams: 150, matchedAs: 'Oikos Pro Mixed Berry cup (5.3 oz, 150 g)', source: 'Target, Stop & Shop, Lowes Foods, HEB labels',
+    n: { fat: 3, satFat: 2.5, transFat: 0, cholesterol: 25, sodium: 45, fiber: 0, sugar: 3, addedSugar: 0, vitaminD: 2, calcium: 195, iron: 0, potassium: 188, riboflavin: 0.26, vitaminB6: 0.34, vitaminB12: 1.2 },
+  },
+  // Ghost Protein Cereal x Lucky Charms, 1 1/4 cup (41 g): 170 kcal, 17 g protein — exact match.
+  'ghost lucky charms': {
+    per: 41, matchedAs: 'Ghost Protein Cereal x Lucky Charms (1 1/4 cup, 41 g, dry)', source: 'Target / Kroger labels; Open Food Facts',
+    n: { fat: 5, satFat: 3, transFat: 0, polyFat: 0.5, monoFat: 1.5, cholesterol: 10, sodium: 230, carbs: 15, fiber: 0, sugar: 10, addedSugar: 10, calcium: 130, iron: 0.9 },
+  },
+  // USDA raw fruit, per 100 g (your calories match within a few percent).
+  blueberry: {
+    per: 100, matchedAs: 'Blueberries, raw', source: 'USDA FoodData Central (SR Legacy)',
+    n: { protein: 0.74, fat: 0.33, carbs: 14.5, fiber: 2.4, sugar: 10, sodium: 1, potassium: 77, calcium: 6, iron: 0.28, magnesium: 6, vitaminC: 9.7, vitaminE: 0.57, vitaminK: 19.3, folate: 6, vitaminA: 3 },
+  },
+  blackberry: {
+    per: 100, matchedAs: 'Blackberries, raw', source: 'USDA FoodData Central (SR Legacy)',
+    n: { protein: 1.39, fat: 0.49, carbs: 9.6, fiber: 5.3, sugar: 4.9, sodium: 1, potassium: 162, calcium: 29, iron: 0.62, magnesium: 20, vitaminC: 21, vitaminE: 1.17, vitaminK: 19.8, folate: 25, vitaminA: 11 },
+  },
+  // Sweet cherries are 63 kcal per 100 g in USDA (you entered 58); closest match.
+  cherries: {
+    per: 100, matchedAs: 'Cherries, sweet, raw, pitted', source: 'USDA FoodData Central (SR Legacy)',
+    n: { protein: 1.06, fat: 0.2, carbs: 16, fiber: 2.1, sugar: 12.8, sodium: 0, potassium: 222, calcium: 13, iron: 0.36, magnesium: 11, vitaminC: 7, vitaminK: 2.1, folate: 4, vitaminA: 3 },
+  },
+  raspberry: {
+    per: 100, matchedAs: 'Raspberries, raw', source: 'USDA FoodData Central (SR Legacy)',
+    n: { protein: 1.2, fat: 0.65, carbs: 11.9, fiber: 6.5, sugar: 4.4, sodium: 1, potassium: 151, calcium: 25, iron: 0.69, magnesium: 22, vitaminC: 26.2, vitaminE: 0.87, vitaminK: 7.8, folate: 21, vitaminA: 2 },
+  },
+  // Beef tenderloin (filet), lean and fat trimmed to 0", broiled, per 100 g: 218 kcal, 28 g protein (you entered 200 / 29).
+  'filet (cooked, plain)': {
+    per: 100, matchedAs: 'Beef tenderloin steak, trimmed, broiled', source: 'USDA FoodData Central (SR Legacy) via ReciPal',
+    n: { fat: 11, satFat: 4.5, monoFat: 4.5, cholesterol: 86, sodium: 56, carbs: 0, fiber: 0, sugar: 0, calcium: 20, iron: 1.8, potassium: 340, magnesium: 25, phosphorus: 210, zinc: 4.9, selenium: 30, vitaminE: 0.4, vitaminK: 2, thiamin: 0.1, riboflavin: 0.1, niacin: 7.3, vitaminB6: 0.6, folate: 10, vitaminB12: 1.6, vitaminD: 0.2 },
+  },
 };
 
 export function factsFor(name) {
