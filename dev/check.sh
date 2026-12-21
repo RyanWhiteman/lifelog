@@ -5,7 +5,7 @@
 # Needs: python3 with playwright (pip install playwright --break-system-packages; python3 -m playwright install chromium), node.
 DEV="$(cd "$(dirname "$0")" && pwd)"; cd "$DEV/tests"
 node "$DEV/validate.mjs" || exit 1
-CORE="flow edit accounts update changes v34 v341 research_v346 habits_v343 supplements_v344"
+CORE="flow edit accounts update changes measures v34 v341 research_v346 habits_v343 supplements_v344"
 if [ "$1" = "all" ]; then TESTS=$(ls *.py | grep -v clock | sed 's/\.py$//'); elif [ -n "$1" ]; then TESTS="$*"; else TESTS="$CORE"; fi
 fail=0
 for t in $TESTS; do

@@ -474,3 +474,11 @@ svg text { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif
 .tl-row + .tl-row { border-top: 0.5px solid var(--sep); }
 .tl-time { width: 66px; flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-align: left; }
 .tl-dot { width: 26px; height: 26px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+
+/* Measurements, hidden under the weigh-in */
+.measures { border-top: 0.5px solid var(--sep, rgba(128,128,128,.25)); margin-top: 10px; padding-top: 4px; }
+.measures-toggle { width: 100%; display: flex; align-items: center; gap: 8px; background: none; border: 0; color: var(--text); font: inherit; font-weight: 600; font-size: 15px; padding: 8px 0; text-align: left; }
+.measures-toggle > span:first-child { flex: 1; }
+.measures-toggle svg { color: var(--muted); }
+.measures-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px; animation: fadeIn .18s ease backwards; }
+.measure-row { display: flex; align-items: center; gap: 8px; }

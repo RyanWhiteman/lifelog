@@ -752,7 +752,54 @@ function WeightCard({ date }) {
             <${Spark} values=${values} width=${84} height=${36} color="#7D7AFF" />
             <button class="btn sm" style=${rec ? 'background:var(--card2);color:var(--text)' : ''} onClick=${() => { haptic('light'); setVal(rec ? rec.lb : ''); setEditing(true); }}>${rec ? 'Edit' : 'Log'}</button>`}
     </div>
+    <${Measurements} date=${date} />
   </section>`;
+}
+
+// Hidden under the weigh-in: waist, arms, neck, thigh in inches (one `measure` record per day).
+function Measurements({ date }) {
+  const [open, setOpen] = useState(false);
+  const rec = store.data(`m:${date}`) || {};
+  const hist = D.measureHistory(date);
+  const loggedToday = D.MEASURES.some((m) => Number(rec[m.key]) > 0);
+  const vals = useRef({});
+  async function save() {
+    const data = {};
+    let bad = false;
+    for (const m of D.MEASURES) {
+      const raw = String(vals.current[m.key] ?? rec[m.key] ?? '').replace(',', '.').trim();
+      if (raw === '') { data[m.key] = null; continue; }
+      const v = Number(raw);
+      if (!(v > 4 && v < 80)) bad = true; else data[m.key] = Math.round(v * 100) / 100;
+    }
+    if (bad) { haptic('warn'); toast('Enter inches, e.g. 32.5'); return; }
+    if (!Object.values(data).some((v) => v)) { haptic('warn'); toast('Enter at least one measurement'); return; }
+    haptic('success');
+    await store.put('measure', data, { id: `m:${date}`, date });
+    vals.current = {};
+    toast('Measurements saved', 'check');
+    setOpen(false);
+  }
+  const fmt = (v) => String(Math.round(v * 100) / 100);
+  return html`<div class="measures">
+    <button class="measures-toggle" aria-expanded=${open} onClick=${() => { haptic('select'); setOpen(!open); }}>
+      <span>Measurements</span>
+      <span class="muted small">${loggedToday ? 'Logged today' : hist.waist.last ? `Waist ${fmt(hist.waist.last.v)}"` : 'Waist, arms, neck, thigh'}</span>
+      <${Icon} name=${open ? 'up' : 'down'} size=${16} width=${2.4} />
+    </button>
+    ${open && html`<div class="measures-body">
+      ${D.MEASURES.map((m) => {
+        const h = hist[m.key];
+        const change = h.first && h.last && h.last.date !== h.first.date ? h.last.v - h.first.v : null;
+        return html`<label class="measure-row">
+          <span class="grow"><span style="font-weight:600">${m.label}</span><br /><span class="small muted">${h.last ? `Last ${fmt(h.last.v)}"${change != null ? ` · ${change >= 0 ? '+' : '−'}${fmt(Math.abs(change))}" since ${new Date(`${h.first.date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}` : m.hint}</span></span>
+          <input class="num-input" style="width:84px;height:40px;font-size:18px" inputmode="decimal" key=${`${date}-${m.key}-${rec[m.key] ?? ''}`} defaultValue=${rec[m.key] ?? ''} placeholder=${h.last ? fmt(h.last.v) : 'in'} onInput=${(e) => { vals.current[m.key] = e.target.value; }} aria-label=${`${m.label} in inches`} />
+          <span class="muted small" style="width:14px">in</span>
+        </label>`;
+      })}
+      <div class="row" style="justify-content:flex-end;gap:6px;margin-top:4px"><button class="btn sm ghost" onClick=${() => setOpen(false)}>Cancel</button><button class="btn sm" onClick=${save}>Save</button></div>
+    </div>`}
+  </div>`;
 }
 
 // ======================= Home: tallies (cigarettes, drinks, …) =======================

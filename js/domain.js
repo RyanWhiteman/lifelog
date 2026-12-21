@@ -961,7 +961,26 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 4;
+export const DAILY_V = 5;
+
+// Body measurements (inches), one `measure` record per day: id `m:<date>`, data { waist, armL, armR, neck, thigh }.
+export const MEASURES = [
+  { key: 'waist', label: 'Waist', hint: 'At the navel, relaxed' },
+  { key: 'armL', label: 'Left arm', hint: 'Biceps, flexed' },
+  { key: 'armR', label: 'Right arm', hint: 'Biceps, flexed' },
+  { key: 'neck', label: 'Neck', hint: 'Below the Adam\'s apple' },
+  { key: 'thigh', label: 'Thigh (quads)', hint: 'Widest point, standing' },
+];
+// Latest value of each measurement on or before `date`, and the first ever, for change-since-start.
+export function measureHistory(date) {
+  const rows = store.all('measure').filter((r) => r.date <= date).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const out = {};
+  for (const m of MEASURES) {
+    const vals = rows.filter((r) => Number(r.data[m.key]) > 0).map((r) => ({ date: r.date, v: Number(r.data[m.key]) }));
+    out[m.key] = { first: vals[0] || null, last: vals[vals.length - 1] || null, values: vals };
+  }
+  return out;
+}
 export function dailySummary(date) {
   const t = dayTotals(date);
   const rg = dayRange(date);
@@ -990,6 +1009,7 @@ export function dailySummary(date) {
     foodEntries: logs.length,
     quickAdds: logs.filter((l) => l.data.quick).length,
     weightLb: store.data(`w:${date}`) ? Number(store.data(`w:${date}`).lb) : null,
+    ...Object.fromEntries(MEASURES.map((m) => [`${m.key}In`, store.data(`m:${date}`)?.[m.key] ? Number(store.data(`m:${date}`)[m.key]) : null])),
     steps: stepsOn(date) || null,
     habitsDone: habits.filter((h) => habitStatus(h, date).done).length,
     habitsTotal: habits.length,
@@ -1076,6 +1096,11 @@ export function dayEvents(date) {
   }
   const w = store.get(`w:${date}`);
   if (w && !w.deleted) add(whenOf(w), 'weight', 'Weight', `${w.data.lb} lb`);
+  const ms = store.get(`m:${date}`);
+  if (ms && !ms.deleted) {
+    const parts = MEASURES.filter((m) => Number(ms.data[m.key]) > 0).map((m) => `${m.label.replace(' (quads)', '')} ${ms.data[m.key]}"`);
+    if (parts.length) add(whenOf(ms), 'weight', 'Measurements', parts.join(' · '));
+  }
   const st = store.get(`steps:${date}`);
   if (st && !st.deleted) add(whenOf(st), 'steps', 'Steps', `${Number(st.data.count).toLocaleString('en-US')} steps`);
   const ses = store.data(`ses:${date}`);
