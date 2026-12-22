@@ -482,3 +482,4 @@ svg text { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif
 .measures-toggle svg { color: var(--muted); }
 .measures-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px; animation: fadeIn .18s ease backwards; }
 .measure-row { display: flex; align-items: center; gap: 8px; }
+.bf-card { background: var(--card2); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }

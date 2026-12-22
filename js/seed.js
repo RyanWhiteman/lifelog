@@ -226,6 +226,10 @@ export async function migrate() {
     await D.clearBefore('2026-12-20');
     await store.setSetting('cleared20261220', true);
   }
+  // 3.7.0: measurements got left/right thighs; copy a single `thigh` into both (kept for history).
+  for (const r of store.all('measure')) {
+    if (Number(r.data.thigh) > 0 && !(Number(r.data.thighL) > 0) && !(Number(r.data.thighR) > 0)) await store.put('measure', { thighL: Number(r.data.thigh), thighR: Number(r.data.thigh) }, { id: r.id });
+  }
   // js/changes.js: declarative one-time changes from the update chat (owner only).
   if (hasOwnerRoutine()) await applyChanges();
   // 3.1.0: one summary row per day for the sheet's `daily` tab (rebuilt when DAILY_V changes).

@@ -961,22 +961,61 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 5;
+export const DAILY_V = 6;
 
-// Body measurements (inches), one `measure` record per day: id `m:<date>`, data { waist, armL, armR, neck, thigh }.
+// Body measurements, stored in INCHES (the unit switch only changes display/input), one `measure` record per
+// day: id `m:<date>`, data { waist, armL, armR, neck, thighL, thighR }. Records from 3.6.0 have a single
+// `thigh`; it is kept and read as both thighs (measureValue).
 export const MEASURES = [
   { key: 'waist', label: 'Waist', hint: 'At the navel, relaxed' },
+  { key: 'neck', label: 'Neck', hint: 'Just below the Adam\'s apple' },
   { key: 'armL', label: 'Left arm', hint: 'Biceps, flexed' },
   { key: 'armR', label: 'Right arm', hint: 'Biceps, flexed' },
-  { key: 'neck', label: 'Neck', hint: 'Below the Adam\'s apple' },
-  { key: 'thigh', label: 'Thigh (quads)', hint: 'Widest point, standing' },
+  { key: 'thighL', label: 'Left thigh', hint: 'Quads, widest point, standing' },
+  { key: 'thighR', label: 'Right thigh', hint: 'Quads, widest point, standing' },
 ];
-// Latest value of each measurement on or before `date`, and the first ever, for change-since-start.
+export const CM_PER_IN = 2.54;
+export const measureUnit = () => (store.setting('measureUnit', 'in') === 'cm' ? 'cm' : 'in');
+export function measureValue(data, key) {
+  if (!data) return null;
+  const v = Number(data[key]);
+  if (v > 0) return v;
+  if ((key === 'thighL' || key === 'thighR') && Number(data.thigh) > 0) return Number(data.thigh);
+  return null;
+}
+
+// Body fat from the latest waist + neck on or before `date` (US Navy circumference equation, men; SEE ≈ 3.5%),
+// cross-checked with Relative Fat Mass (64 − 20 × height/waist, men). Height from the profile.
+export function bodyFat(date) {
+  const p = profile() || {};
+  if (p.sex && p.sex !== 'male') return null; // the women's equations need hip; not collected yet
+  const heightIn = Number(p.heightIn) || 70;
+  const rows = store.all('measure').filter((r) => r.date <= date && measureValue(r.data, 'waist') && measureValue(r.data, 'neck'))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (!rows.length) return null;
+  const r = rows[0];
+  const waist = measureValue(r.data, 'waist');
+  const neck = measureValue(r.data, 'neck');
+  if (waist - neck <= 0) return null;
+  const navy = 86.010 * Math.log10(waist - neck) - 70.041 * Math.log10(heightIn) + 36.76;
+  const rfm = 64 - 20 * (heightIn / waist);
+  const lb = bodyWeightOn(r.date);
+  const pct = Math.max(2, navy);
+  const lo = Math.max(2, Math.min(navy, rfm, navy - 3.5));
+  const hi = Math.max(navy, rfm, navy + 3.5);
+  return {
+    date: r.date, waist, neck, heightIn,
+    navy: round1(navy), rfm: round1(rfm), pct: round1(pct), lo: round1(lo), hi: round1(hi),
+    fatLb: lb ? round1((lb * pct) / 100) : null, leanLb: lb ? round1(lb * (1 - pct / 100)) : null, weightLb: lb || null,
+  };
+}
+const round1 = (v) => Math.round(v * 10) / 10;
+
 export function measureHistory(date) {
   const rows = store.all('measure').filter((r) => r.date <= date).sort((a, b) => (a.date < b.date ? -1 : 1));
   const out = {};
   for (const m of MEASURES) {
-    const vals = rows.filter((r) => Number(r.data[m.key]) > 0).map((r) => ({ date: r.date, v: Number(r.data[m.key]) }));
+    const vals = rows.filter((r) => measureValue(r.data, m.key)).map((r) => ({ date: r.date, v: measureValue(r.data, m.key) }));
     out[m.key] = { first: vals[0] || null, last: vals[vals.length - 1] || null, values: vals };
   }
   return out;
@@ -1009,7 +1048,9 @@ export function dailySummary(date) {
     foodEntries: logs.length,
     quickAdds: logs.filter((l) => l.data.quick).length,
     weightLb: store.data(`w:${date}`) ? Number(store.data(`w:${date}`).lb) : null,
-    ...Object.fromEntries(MEASURES.map((m) => [`${m.key}In`, store.data(`m:${date}`)?.[m.key] ? Number(store.data(`m:${date}`)[m.key]) : null])),
+    ...Object.fromEntries(MEASURES.map((m) => [`${m.key}In`, measureValue(store.data(`m:${date}`), m.key)])),
+    thighIn: (() => { const m = store.data(`m:${date}`); const l = measureValue(m, 'thighL'); const r = measureValue(m, 'thighR'); return l && r ? (l + r) / 2 : l || r || null; })(),
+    ...(() => { const bf = store.data(`m:${date}`) ? bodyFat(date) : null; return bf && bf.date === date ? { bodyFatPct: bf.pct, bodyFatNavy: bf.navy, bodyFatRFM: bf.rfm, fatMassLb: bf.fatLb, leanMassLb: bf.leanLb } : { bodyFatPct: null, bodyFatNavy: null, bodyFatRFM: null, fatMassLb: null, leanMassLb: null }; })(),
     steps: stepsOn(date) || null,
     habitsDone: habits.filter((h) => habitStatus(h, date).done).length,
     habitsTotal: habits.length,
@@ -1098,7 +1139,9 @@ export function dayEvents(date) {
   if (w && !w.deleted) add(whenOf(w), 'weight', 'Weight', `${w.data.lb} lb`);
   const ms = store.get(`m:${date}`);
   if (ms && !ms.deleted) {
-    const parts = MEASURES.filter((m) => Number(ms.data[m.key]) > 0).map((m) => `${m.label.replace(' (quads)', '')} ${ms.data[m.key]}"`);
+    const parts = MEASURES.filter((m) => measureValue(ms.data, m.key)).map((m) => `${m.label} ${measureValue(ms.data, m.key)}"`);
+    const bf = bodyFat(date);
+    if (bf && bf.date === date) parts.push(`body fat ≈${bf.pct}%`);
     if (parts.length) add(whenOf(ms), 'weight', 'Measurements', parts.join(' · '));
   }
   const st = store.get(`steps:${date}`);

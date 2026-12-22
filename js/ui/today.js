@@ -756,47 +756,75 @@ function WeightCard({ date }) {
   </section>`;
 }
 
-// Hidden under the weigh-in: waist, arms, neck, thigh in inches (one `measure` record per day).
+// Hidden under the weigh-in: waist, neck, arms, thighs (stored in inches; shown in inches or cm) and a body fat estimate.
 function Measurements({ date }) {
   const [open, setOpen] = useState(false);
+  const [, force] = useState(0);
+  const unit = D.measureUnit();
+  const k = unit === 'cm' ? D.CM_PER_IN : 1;
   const rec = store.data(`m:${date}`) || {};
   const hist = D.measureHistory(date);
-  const loggedToday = D.MEASURES.some((m) => Number(rec[m.key]) > 0);
+  const bf = D.bodyFat(date);
+  const loggedToday = D.MEASURES.some((m) => D.measureValue(rec, m.key));
   const vals = useRef({});
+  const show = (inches) => String(Math.round(inches * k * 100) / 100);
+  async function setUnit(u) {
+    if (u === unit) return;
+    // keep anything typed but not saved, converted to the new unit
+    const f = u === 'cm' ? D.CM_PER_IN : 1 / D.CM_PER_IN;
+    for (const key of Object.keys(vals.current)) {
+      const v = Number(String(vals.current[key]).replace(',', '.'));
+      if (v > 0) vals.current[key] = String(Math.round(v * f * 100) / 100);
+    }
+    await store.setSetting('measureUnit', u);
+    force((n) => n + 1);
+  }
   async function save() {
     const data = {};
     let bad = false;
     for (const m of D.MEASURES) {
-      const raw = String(vals.current[m.key] ?? rec[m.key] ?? '').replace(',', '.').trim();
+      const typed = vals.current[m.key];
+      const saved = D.measureValue(rec, m.key);
+      const raw = String(typed ?? (saved ? show(saved) : '')).replace(',', '.').trim();
       if (raw === '') { data[m.key] = null; continue; }
-      const v = Number(raw);
-      if (!(v > 4 && v < 80)) bad = true; else data[m.key] = Math.round(v * 100) / 100;
+      const inches = Number(raw) / k;
+      if (!(inches > 4 && inches < 80)) bad = true; else data[m.key] = Math.round(inches * 100) / 100;
     }
-    if (bad) { haptic('warn'); toast('Enter inches, e.g. 32.5'); return; }
+    if (bad) { haptic('warn'); toast(unit === 'cm' ? 'Enter centimetres, e.g. 82.5' : 'Enter inches, e.g. 32.5'); return; }
     if (!Object.values(data).some((v) => v)) { haptic('warn'); toast('Enter at least one measurement'); return; }
+    if (rec.thigh) data.thigh = rec.thigh; // keep the 3.6.0 single-thigh value as it was
     haptic('success');
     await store.put('measure', data, { id: `m:${date}`, date });
     vals.current = {};
     toast('Measurements saved', 'check');
     setOpen(false);
   }
-  const fmt = (v) => String(Math.round(v * 100) / 100);
+  const summary = bf ? `Body fat ≈ ${bf.pct}%` : loggedToday ? 'Logged today' : hist.waist.last ? `Waist ${show(hist.waist.last.v)} ${unit}` : 'Waist, neck, arms, thighs';
   return html`<div class="measures">
     <button class="measures-toggle" aria-expanded=${open} onClick=${() => { haptic('select'); setOpen(!open); }}>
       <span>Measurements</span>
-      <span class="muted small">${loggedToday ? 'Logged today' : hist.waist.last ? `Waist ${fmt(hist.waist.last.v)}"` : 'Waist, arms, neck, thigh'}</span>
+      <span class="muted small">${summary}</span>
       <${Icon} name=${open ? 'up' : 'down'} size=${16} width=${2.4} />
     </button>
     ${open && html`<div class="measures-body">
+      <${Segmented} options=${[{ value: 'in', label: 'Inches' }, { value: 'cm', label: 'Centimetres' }]} value=${unit} onChange=${setUnit} />
       ${D.MEASURES.map((m) => {
         const h = hist[m.key];
         const change = h.first && h.last && h.last.date !== h.first.date ? h.last.v - h.first.v : null;
+        const saved = D.measureValue(rec, m.key);
+        const typed = vals.current[m.key];
         return html`<label class="measure-row">
-          <span class="grow"><span style="font-weight:600">${m.label}</span><br /><span class="small muted">${h.last ? `Last ${fmt(h.last.v)}"${change != null ? ` · ${change >= 0 ? '+' : '−'}${fmt(Math.abs(change))}" since ${new Date(`${h.first.date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}` : m.hint}</span></span>
-          <input class="num-input" style="width:84px;height:40px;font-size:18px" inputmode="decimal" key=${`${date}-${m.key}-${rec[m.key] ?? ''}`} defaultValue=${rec[m.key] ?? ''} placeholder=${h.last ? fmt(h.last.v) : 'in'} onInput=${(e) => { vals.current[m.key] = e.target.value; }} aria-label=${`${m.label} in inches`} />
-          <span class="muted small" style="width:14px">in</span>
+          <span class="grow"><span style="font-weight:600">${m.label}</span><br /><span class="small muted">${h.last ? `Last ${show(h.last.v)} ${unit}${change != null ? ` · ${Math.abs(change) < 0.005 ? 'same as' : `${change > 0 ? '+' : '−'}${show(Math.abs(change))} since`} ${new Date(`${h.first.date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}` : m.hint}</span></span>
+          <input class="num-input" style="width:84px;height:40px;font-size:18px" inputmode="decimal" key=${`${date}-${m.key}-${unit}-${saved ?? ''}`} defaultValue=${typed ?? (saved ? show(saved) : '')} placeholder=${h.last ? show(h.last.v) : unit} onInput=${(e) => { vals.current[m.key] = e.target.value; }} aria-label=${`${m.label} in ${unit === 'cm' ? 'centimetres' : 'inches'}`} />
+          <span class="muted small" style="width:22px">${unit}</span>
         </label>`;
       })}
+      ${bf ? html`<div class="bf-card">
+          <div class="row" style="justify-content:space-between;align-items:baseline"><span style="font-weight:600">Estimated body fat</span><span class="rnd" style="font-size:24px;font-weight:700">${bf.pct}%</span></div>
+          <div class="small muted">Likely ${bf.lo}–${bf.hi}%${bf.fatLb ? ` · fat ${bf.fatLb} lb · lean ${bf.leanLb} lb` : ''}</div>
+          <div class="small muted">Navy tape method ${bf.navy}% · Relative Fat Mass ${bf.rfm}% · from waist and neck on ${new Date(`${bf.date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Tape methods are within about ±3.5%; the trend matters more than one number.</div>
+        </div>`
+        : html`<div class="small muted">Add waist and neck to get a body fat estimate.</div>`}
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:4px"><button class="btn sm ghost" onClick=${() => setOpen(false)}>Cancel</button><button class="btn sm" onClick=${save}>Save</button></div>
     </div>`}
   </div>`;
