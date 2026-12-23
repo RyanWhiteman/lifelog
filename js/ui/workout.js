@@ -208,7 +208,7 @@ function ExerciseCard({ exId, date, idx, open, onToggle, isExtra, onRemoveExtra 
       <button class="act-head" onClick=${onToggle} aria-expanded=${open}>
         <span class="ex-badge" style=${allDone ? 'background:#30D158;color:#04150A' : `background:${hexA(color, 0.18)};color:${color}`}>${allDone ? html`<${Icon} name="check" size=${18} width=${3} />` : idx + 1}</span>
         <span class="grow" style="min-width:0">
-          <span class="t">${ex.name}${variant && html`<span class="small muted" style="font-weight:500"> · ${variant}</span>`}${isExtra && html`<span class="small muted" style="font-weight:500"> · today</span>`}</span>
+          <span class="t">${ex.name}${ex.note && html`<span class="small muted" style="font-weight:500"> · ${ex.note}</span>`}${variant && html`<span class="small muted" style="font-weight:500"> · ${variant}</span>`}${isExtra && html`<span class="small muted" style="font-weight:500"> · today</span>`}</span>
           <span class="row" style="gap:8px;margin-top:3px"><span class="dots">${Array.from({ length: n }, (_, i) => html`<i class=${i < doneCount ? 'on' : ''} style=${i < doneCount ? `background:${color}` : ''}></i>`)}</span><span class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</span></span>
         </span>
       </button>

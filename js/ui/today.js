@@ -799,7 +799,7 @@ function Measurements({ date }) {
     toast('Measurements saved', 'check');
     setOpen(false);
   }
-  const summary = bf ? `Body fat ≈ ${bf.pct}%` : loggedToday ? 'Logged today' : hist.waist.last ? `Waist ${show(hist.waist.last.v)} ${unit}` : 'Waist, neck, arms, thighs';
+  const summary = bf ? `Body fat ≈ ${bf.pct}%` : loggedToday ? 'Logged today' : hist.waist.last ? `Waist ${show(hist.waist.last.v)} ${unit}` : 'Waist, neck, chest, arms, thighs';
   return html`<div class="measures">
     <button class="measures-toggle" aria-expanded=${open} onClick=${() => { haptic('select'); setOpen(!open); }}>
       <span>Measurements</span>
@@ -822,7 +822,7 @@ function Measurements({ date }) {
       ${bf ? html`<div class="bf-card">
           <div class="row" style="justify-content:space-between;align-items:baseline"><span style="font-weight:600">Estimated body fat</span><span class="rnd" style="font-size:24px;font-weight:700">${bf.pct}%</span></div>
           <div class="small muted">Likely ${bf.lo}–${bf.hi}%${bf.fatLb ? ` · fat ${bf.fatLb} lb · lean ${bf.leanLb} lb` : ''}</div>
-          <div class="small muted">Navy tape method ${bf.navy}% · Relative Fat Mass ${bf.rfm}% · from waist and neck on ${new Date(`${bf.date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Tape methods are within about ±3.5%; the trend matters more than one number.</div>
+          <div class="small muted">Navy ${bf.navy}%${bf.army != null ? ` · Army ${bf.army}%` : ' · Army needs a weigh-in'} · Relative Fat Mass ${bf.rfm}% · from ${new Date(`${bf.date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Tape methods are within about ±3.5%; the trend matters more than one number.</div>
         </div>`
         : html`<div class="small muted">Add waist and neck to get a body fat estimate.</div>`}
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:4px"><button class="btn sm ghost" onClick=${() => setOpen(false)}>Cancel</button><button class="btn sm" onClick=${save}>Save</button></div>

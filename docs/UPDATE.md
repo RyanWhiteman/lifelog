@@ -26,7 +26,7 @@ https://docs.google.com/spreadsheets/d/1_U71GY_ijYJU2xowaSR7cVgTeia8WWT4wfr9D_ZS
 |---|---|---|
 | "update" / "update foods" / new foods in sheet | `js/foodfacts.js` | Research pass, below. |
 | new or typed-in exercise | `js/muscles.js` CATALOG (+ `js/changes.js` addExercise if it should be on a day's plan) | Lower-case name key. Typed-in exercises already exist as records; only add muscles. |
-| rename / change sets or reps of an exercise | `js/changes.js` editExercise | Never change the id; history stays attached. Add the new lower-case name to CATALOG too. |
+| rename / change sets, reps or note of an exercise | `js/changes.js` editExercise (`{ note: 'Dumbbell' }`, `{ sets: 3 }`) | Never change the id; history stays attached. Add the new lower-case name to CATALOG too. |
 | take an exercise off a day | `js/changes.js` removeExercise | Sets already logged stay. |
 | new habit | `js/changes.js` addHabit | Starts today. `kind: 'count'` + `target` for "N checks". |
 | stop / switch out a habit | `js/changes.js` stopHabit (+ addHabit for the new one) | Never delete: past days keep it. Misc habits: `category: 'misc'`. |

@@ -1,6 +1,7 @@
 # Changelog
 One line per version, newest first. Every chat adds its line when it pushes.
 
+- 3.8.0 (2026-12-22) Exercise notes (Rows and Face Pulls: 'Dumbbell'); Weighted Pull Ups default 3 sets; chest measurement; body fat adds the US Army 2023 one-site equation (headline = Navy/Army mean).
 - 3.7.0 (2026-12-22) Measurements: left/right thighs (old single thigh copied into both), inches/cm switch, body fat estimate (Navy tape + Relative Fat Mass, fat/lean mass) on Today and in the daily row.
 - 3.6.0 (2026-12-21) Measurements under the weigh-in (waist, left/right arm, neck, thigh, inches): `measure` records, daily `waistIn`… columns, log book.
 - 3.5.1 (2026-12-21) Foods: See's dark chocolate (new); Reece’s trees now matches the curly apostrophe and has added sugar, calcium, iron, potassium.

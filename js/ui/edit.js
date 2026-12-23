@@ -172,6 +172,7 @@ function ExerciseEditor({ id, onBack }) {
         <label class="field"><span>Rep range high</span><input class="input" inputmode="numeric" value=${e.repMax} onInput=${(ev) => set({ repMax: ev.target.value })} /></label>
       </div>
       <p class="small muted">Suggestions: hit the top of the rep range on every set and the app suggests adding one weight step next time; otherwise it suggests one more rep at the same weight.</p>
+      <label class="field"><span>Note (optional, shown next to the name)</span><input class="input" value=${e.note || ''} onInput=${(ev) => set({ note: ev.target.value })} placeholder="e.g. Dumbbell, cable 3" aria-label="Exercise note" /></label>
       <label class="field"><span>Variations (optional, comma separated)</span><input class="input" value=${(e.variants || []).join(', ')} onInput=${(ev) => set({ variants: ev.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} placeholder="e.g. Rope, Straight bar" aria-label="Variations" /></label>
       ${e.variants?.length > 0 && html`<p class="small muted" style="margin-top:-6px">You pick one each session; last time and today's target follow the one you pick.</p>`}
       ${e.name.trim() && html`<button class="btn ghost sm" onClick=${() => { haptic('select'); setMus(!mus); }}>${mus ? 'Hide muscles worked' : 'Show muscles worked'}</button>`}

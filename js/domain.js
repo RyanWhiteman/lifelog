@@ -961,14 +961,15 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 6;
+export const DAILY_V = 7;
 
 // Body measurements, stored in INCHES (the unit switch only changes display/input), one `measure` record per
-// day: id `m:<date>`, data { waist, armL, armR, neck, thighL, thighR }. Records from 3.6.0 have a single
+// day: id `m:<date>`, data { waist, neck, chest, armL, armR, thighL, thighR }. Records from 3.6.0 have a single
 // `thigh`; it is kept and read as both thighs (measureValue).
 export const MEASURES = [
   { key: 'waist', label: 'Waist', hint: 'At the navel, relaxed' },
   { key: 'neck', label: 'Neck', hint: 'Just below the Adam\'s apple' },
+  { key: 'chest', label: 'Chest', hint: 'Across the nipples, arms down, after a normal breath out' },
   { key: 'armL', label: 'Left arm', hint: 'Biceps, flexed' },
   { key: 'armR', label: 'Right arm', hint: 'Biceps, flexed' },
   { key: 'thighL', label: 'Left thigh', hint: 'Quads, widest point, standing' },
@@ -984,8 +985,12 @@ export function measureValue(data, key) {
   return null;
 }
 
-// Body fat from the latest waist + neck on or before `date` (US Navy circumference equation, men; SEE ≈ 3.5%),
-// cross-checked with Relative Fat Mass (64 − 20 × height/waist, men). Height from the profile.
+// Body fat from the latest waist + neck on or before `date`. Three published tape equations (men):
+// - US Navy / DoD 2-site (Hodgdon & Beckett): 86.010·log10(waist − neck) − 70.041·log10(height) + 36.76; SEE ≈ 3.5%.
+// - US Army 2023 one-site (DXA-validated, 1,904 soldiers): −26.97 − 0.12·weight(lb) + 1.99·waist(in). Needs a weigh-in.
+// - Relative Fat Mass (Woolcott & Bergman 2018): 64 − 20·height/waist.
+// The headline is the mean of Navy and Army (Navy alone without a weight); the range spans all three, at least ±2.5.
+// More tape sites don't add much accuracy (the Army study found 3-site ≈ 1-site); calipers or DXA would.
 export function bodyFat(date) {
   const p = profile() || {};
   if (p.sex && p.sex !== 'male') return null; // the women's equations need hip; not collected yet
@@ -997,16 +1002,18 @@ export function bodyFat(date) {
   const waist = measureValue(r.data, 'waist');
   const neck = measureValue(r.data, 'neck');
   if (waist - neck <= 0) return null;
+  const lb = bodyWeightOn(r.date) || null;
   const navy = 86.010 * Math.log10(waist - neck) - 70.041 * Math.log10(heightIn) + 36.76;
+  const army = lb ? -26.97 - 0.12 * lb + 1.99 * waist : null;
   const rfm = 64 - 20 * (heightIn / waist);
-  const lb = bodyWeightOn(r.date);
-  const pct = Math.max(2, navy);
-  const lo = Math.max(2, Math.min(navy, rfm, navy - 3.5));
-  const hi = Math.max(navy, rfm, navy + 3.5);
+  const pct = Math.max(2, army != null ? (navy + army) / 2 : navy);
+  const all = [navy, rfm, ...(army != null ? [army] : [])];
+  const lo = Math.max(2, Math.min(...all, pct - 2.5));
+  const hi = Math.max(...all, pct + 2.5);
   return {
     date: r.date, waist, neck, heightIn,
-    navy: round1(navy), rfm: round1(rfm), pct: round1(pct), lo: round1(lo), hi: round1(hi),
-    fatLb: lb ? round1((lb * pct) / 100) : null, leanLb: lb ? round1(lb * (1 - pct / 100)) : null, weightLb: lb || null,
+    navy: round1(navy), army: army != null ? round1(army) : null, rfm: round1(rfm), pct: round1(pct), lo: round1(lo), hi: round1(hi),
+    fatLb: lb ? round1((lb * pct) / 100) : null, leanLb: lb ? round1(lb * (1 - pct / 100)) : null, weightLb: lb,
   };
 }
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -1050,7 +1057,7 @@ export function dailySummary(date) {
     weightLb: store.data(`w:${date}`) ? Number(store.data(`w:${date}`).lb) : null,
     ...Object.fromEntries(MEASURES.map((m) => [`${m.key}In`, measureValue(store.data(`m:${date}`), m.key)])),
     thighIn: (() => { const m = store.data(`m:${date}`); const l = measureValue(m, 'thighL'); const r = measureValue(m, 'thighR'); return l && r ? (l + r) / 2 : l || r || null; })(),
-    ...(() => { const bf = store.data(`m:${date}`) ? bodyFat(date) : null; return bf && bf.date === date ? { bodyFatPct: bf.pct, bodyFatNavy: bf.navy, bodyFatRFM: bf.rfm, fatMassLb: bf.fatLb, leanMassLb: bf.leanLb } : { bodyFatPct: null, bodyFatNavy: null, bodyFatRFM: null, fatMassLb: null, leanMassLb: null }; })(),
+    ...(() => { const bf = store.data(`m:${date}`) ? bodyFat(date) : null; return bf && bf.date === date ? { bodyFatPct: bf.pct, bodyFatNavy: bf.navy, bodyFatArmy: bf.army, bodyFatRFM: bf.rfm, fatMassLb: bf.fatLb, leanMassLb: bf.leanLb } : { bodyFatPct: null, bodyFatNavy: null, bodyFatArmy: null, bodyFatRFM: null, fatMassLb: null, leanMassLb: null }; })(),
     steps: stepsOn(date) || null,
     habitsDone: habits.filter((h) => habitStatus(h, date).done).length,
     habitsTotal: habits.length,

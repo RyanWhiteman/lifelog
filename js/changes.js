@@ -13,13 +13,16 @@
 //   addExercise   { exercise: { id, name, kind, group, [sets], [repMin], [repMax], [increment], [variants] },
 //                   [toDays: 'Push Day'] }                       kind: weight | dumbbell | bodyweight | weighted_bw
 //                 Also add its muscles to CATALOG in js/muscles.js (same lower-case name).
-//   editExercise  { exerciseId, set: { ...fields } }            e.g. { name: 'New name' } — id stays, history stays
+//   editExercise  { exerciseId, set: { ...fields } }            e.g. { name: 'New name' }, { note: 'Dumbbell' }, { sets: 3 } — id stays, history stays
 //   removeExercise{ exerciseId, [fromDays: 'Push Day'] }         takes it off the plan (all days, or one day name); sets kept
 //   setSetting    { key, value }                                 e.g. proteinGoal, schedule tweaks
 //
 // Icons: see ICONS in js/ui/common.js (pill, sparkle, water, teeth, finger, home, heart, leaf, protein, workout…).
 // Colours: COLORS in js/ui/common.js (#32ADE6 cyan, #FF9500 orange, #BF5AF2 purple, #34C759 green, #FF2D55 pink, #FF3B30 red, #5856D6 indigo, #FFCC00 yellow).
 export const CHANGES = [
+  { id: '2026-12-22-rows-dumbbell-note', type: 'editExercise', exerciseId: 'ex_rows', set: { note: 'Dumbbell' } },
+  { id: '2026-12-22-face-pulls-dumbbell-note', type: 'editExercise', exerciseId: 'ex_face-pulls', set: { note: 'Dumbbell' } },
+  { id: '2026-12-22-pull-ups-3-sets', type: 'editExercise', exerciseId: 'ex_weighted-pull-ups', set: { sets: 3 } },
   // Example (kept as documentation, already applied by hand-written migrations in 3.4.4):
   // { id: '2026-12-20-creatine', type: 'addHabit', habit: { id: 'habit_creatine', name: 'Creatine', kind: 'single', icon: 'pill', color: '#BF5AF2' } },
 ];
