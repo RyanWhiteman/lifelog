@@ -21,7 +21,7 @@ joins. Go to the detailed tabs only for what it doesn't hold:
 | Climbing detail | `climb`, `climbsession` | V-grade, sent, location |
 | Finger training | `fingerset` | per hand, per grip |
 | Body measurements and body fat | `measure` | inches (always); also `waistIn`…, `bodyFatPct`, `fatMassLb`, `leanMassLb` in `daily`. Tape body fat is ±3.5%: use its trend, and waist vs weight, to separate fat loss from muscle loss |
-| Cigarettes, drinks, other counts | `tally` + `counter` | also as `tally_<name>` columns in `daily`; days before the first count are blank, not zero |
+| Drinks, other counts | `tally` + `counter` | also as `tally_<name>` columns in `daily`; days before the first count are blank, not zero |
 
 ## Rules that keep analysis honest
 - **Times:** every entry has `loggedAt` (local time). For meals that's when it was eaten (editable); taps on tallies and habits keep each time in `timesLocal`; sets have `doneAt`. `dayEvents(date)` in `js/domain.js` builds the day's timeline the same way the log book shows it.

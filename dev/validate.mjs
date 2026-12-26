@@ -48,7 +48,7 @@ for (const [name, e] of Object.entries(CATALOG)) {
 
 // 6. Change list.
 const { CHANGES } = await imp('js/changes.js');
-const TYPES = new Set(['addHabit', 'editHabit', 'stopHabit', 'addExercise', 'editExercise', 'removeExercise', 'setSetting']);
+const TYPES = new Set(['addHabit', 'editHabit', 'stopHabit', 'deleteHabit', 'addExercise', 'editExercise', 'removeExercise', 'setSetting']);
 const seen = new Set();
 for (const c of CHANGES) {
   if (!c.id || seen.has(c.id)) bad(`changes: missing or duplicate id ${c.id}`);

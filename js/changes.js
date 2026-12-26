@@ -10,6 +10,7 @@
 //                 Starts today (startOn); days defaults to every day; target 1 for single.
 //   editHabit     { habitId, set: { ...fields } }               e.g. rename, change target, colour
 //   stopHabit     { habitId, [on] }                              history kept; gone from `on` (default today) onward
+//   deleteHabit   { habitId }                                    removes the habit AND its history (only when asked to remove it entirely)
 //   addExercise   { exercise: { id, name, kind, group, [sets], [repMin], [repMax], [increment], [variants] },
 //                   [toDays: 'Push Day'] }                       kind: weight | dumbbell | bodyweight | weighted_bw
 //                 Also add its muscles to CATALOG in js/muscles.js (same lower-case name).
@@ -23,6 +24,8 @@ export const CHANGES = [
   { id: '2026-12-22-rows-dumbbell-note', type: 'editExercise', exerciseId: 'ex_rows', set: { note: 'Dumbbell' } },
   { id: '2026-12-22-face-pulls-dumbbell-note', type: 'editExercise', exerciseId: 'ex_face-pulls', set: { note: 'Dumbbell' } },
   { id: '2026-12-22-pull-ups-3-sets', type: 'editExercise', exerciseId: 'ex_weighted-pull-ups', set: { sets: 3 } },
+  { id: '2026-12-25-remove-misc-nicotine', type: 'deleteHabit', habitId: 'habit_misc-no-nicotine' },
+  { id: '2026-12-25-remove-misc-weed', type: 'deleteHabit', habitId: 'habit_misc-no-weed-before-9' },
   // Example (kept as documentation, already applied by hand-written migrations in 3.4.4):
   // { id: '2026-12-20-creatine', type: 'addHabit', habit: { id: 'habit_creatine', name: 'Creatine', kind: 'single', icon: 'pill', color: '#BF5AF2' } },
 ];

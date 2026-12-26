@@ -830,7 +830,7 @@ function Measurements({ date }) {
   </div>`;
 }
 
-// ======================= Home: tallies (cigarettes, drinks, …) =======================
+// ======================= Home: tallies (drinks, anything counted) =======================
 function TallyCard({ date, goEdit }) {
   const counters = D.tallyCounters();
   if (!counters.length) return null;

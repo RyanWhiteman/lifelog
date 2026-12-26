@@ -28,7 +28,7 @@ async def main():
 
         # --- simulate Ryan's existing account: old counters + yesterday's data, flags unset
         await ev("""const y=day.addDays(day.today(),-1);
-          await store.put('counter',{name:'Cigarettes',icon:'cigarette',order:0},{id:'counter_cigarettes'});
+          await store.put('counter',{name:'Old counter',icon:'star',order:0},{id:'counter_cigarettes'});
           await store.put('counter',{name:'Drinks',icon:'drink',order:1},{id:'counter_drinks'});
           await store.put('tally',{counterId:'counter_drinks',count:3},{id:D.tallyId('counter_drinks',y),date:y});
           for (const id of ['counter_beers','counter_liquor']) await store.remove(id);
@@ -52,7 +52,6 @@ async def main():
         await page.get_by_label('Add one Liquor').click(); await page.wait_for_timeout(300)
         print('tally rows:', [x.replace('\n',' | ') for x in await page.locator('.tally-row').all_inner_texts()])
         # misc ticks
-        await page.get_by_label('Tick Misc (no nicotine)').click(); await page.wait_for_timeout(300)
         # weight today for targets
         await page.get_by_role('button', name='Log', exact=True).last.click(); await page.wait_for_timeout(200)
         await page.get_by_label('Weight in pounds').fill('165'); await page.keyboard.press('Enter'); await page.wait_for_timeout(300)

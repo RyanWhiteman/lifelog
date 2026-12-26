@@ -145,7 +145,7 @@ export async function migrate() {
     }
     await store.setSetting('countersSeeded', true);
   }
-  // 3.4.0: tallies are Beers and Liquor (counted per day); Cigarettes and the combined Drinks go.
+  // 3.4.0: tallies are Beers and Liquor (counted per day); the old counters go.
   if (!store.setting('tallies34', false)) {
     for (const id of ['counter_cigarettes', 'counter_drinks']) {
       if (!store.get(id)) continue;
@@ -180,15 +180,10 @@ export async function migrate() {
     if (tp && !tp.deleted && !tp.data.variants) await store.put('exercise', { variants: ['Rope', 'Straight bar'] }, { id: tp.id });
     // personal targets: 20-year-old man, 5'10"
     if (!store.setting('profile', null)) await store.setSetting('profile', { sex: 'male', age: 20, heightIn: 70, activity: 'active' });
-    // misc habits: the finger one (and anything named misc) plus two new one-tap ones from today
+    // misc habits: the finger one (and anything named misc)
     if (!store.setting('misc34', false)) {
       for (const h of store.all('habit')) {
         if ((h.id === 'habit_finger-training' || /misc/i.test(h.data.name || '')) && h.data.category !== 'misc') await store.put('habit', { category: 'misc' }, { id: h.id });
-      }
-      let order = Math.max(0, ...store.all('habit').map((h) => Number(h.data.order) || 0)) + 1;
-      const today = day.today();
-      for (const [id, name, icon, color] of [['habit_misc-no-nicotine', 'Misc (no nicotine)', 'heart', '#FF375F'], ['habit_misc-no-weed-before-9', 'Misc (no weed before 9:00)', 'leaf', '#30C759']]) {
-        if (!store.get(id)) await store.put('habit', { name, kind: 'single', target: 1, icon, iconAuto: false, color, days: ALL, order: order++, category: 'misc', startOn: today, manualFrom: today }, { id });
       }
       await store.setSetting('misc34', true);
     }
@@ -258,6 +253,10 @@ export async function applyChanges(list = CHANGES) {
         }
       } else if (c.type === 'editHabit') {
         if (store.get(c.habitId)) await store.put('habit', c.set, { id: c.habitId });
+      } else if (c.type === 'deleteHabit') {
+        // gone completely, history included (owner asked); prefer stopHabit when past days should keep it
+        for (const r of store.all('habitlog').filter((r) => r.data.habitId === c.habitId)) await store.remove(r.id);
+        if (store.get(c.habitId)) await store.remove(c.habitId);
       } else if (c.type === 'stopHabit') {
         if (store.get(c.habitId)) await store.put('habit', { endedOn: c.on || today, archived: true }, { id: c.habitId });
       } else if (c.type === 'addExercise') {

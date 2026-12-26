@@ -30,6 +30,11 @@ async def main():
               {id:'t4',type:'stopHabit',habitId:'habit_clean-room'},
               {id:'t5',type:'removeExercise',exerciseId:'ex_flys',fromDays:'Push Day'},
               {id:'t6',type:'bogus'}]); return 1""")
+            await ev("""await store.put('habit',{name:'Misc (no nicotine)',kind:'single',target:1,category:'misc'},{id:'habit_misc-no-nicotine'});
+              await store.put('habitlog',{habitId:'habit_misc-no-nicotine',count:1},{id:'hl:habit_misc-no-nicotine:'+day.today(),date:day.today()});
+              const SD=await import('/js/seed.js'); await SD.applyChanges([{id:'t7',type:'deleteHabit',habitId:'habit_misc-no-nicotine'}]); return 1""")
+            print('deleted habit + history:', await ev("return [!store.get('habit_misc-no-nicotine'), store.all('habitlog').filter(r=>r.data.habitId==='habit_misc-no-nicotine').length]"))
+            print('shipped removals applied:', await ev("const a=store.setting('changesApplied'); return ['2026-12-25-remove-misc-nicotine','2026-12-25-remove-misc-weed'].every(x=>a.includes(x))"), '| misc habits:', await ev("return D.miscHabits().map(h=>h.data.name)"))
             print('habit:', await ev("const h=store.data('habit_stretch-am'); return [h.name,h.kind,h.target,h.startOn===day.today()]"))
             print('dips:', await ev("return store.data('ex_dips').name"))
             print('push day:', await ev("const s=store.setting('schedule'); return [s[0].exercises.includes('ex_cable-crunch'), s[0].exercises.includes('ex_flys'), s[3].exercises.includes('ex_cable-crunch')]"))

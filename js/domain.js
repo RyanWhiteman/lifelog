@@ -223,7 +223,7 @@ export function tapTimes(prev, next) {
   return { times, timesLocal: times.map((t) => { const x = new Date(t); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; }).join(', ') };
 }
 
-// ======================= Tallies (cigarettes, drinks, anything you count) =======================
+// ======================= Tallies (drinks, anything you count) =======================
 // `counter` = what you count (name, icon, color, optional daily limit, order, archived);
 // `tally` (id `tally:<counterId>:<date>`) = how many that day.
 export const tallyId = (counterId, date) => `tally:${counterId}:${date}`;
@@ -961,7 +961,7 @@ export function personalBest(exId) {
 // `daily` tab of the sheet can be read on its own: no joins, no app logic. It is rebuilt from the
 // detailed records whenever that day changes; never edit it by hand, and never treat it as the
 // source of truth. Bump DAILY_V when fields are added so old rows get rebuilt.
-export const DAILY_V = 7;
+export const DAILY_V = 8;
 
 // Body measurements, stored in INCHES (the unit switch only changes display/input), one `measure` record per
 // day: id `m:<date>`, data { waist, neck, chest, armL, armR, thighL, thighR }. Records from 3.6.0 have a single
@@ -1083,7 +1083,7 @@ export function dailySummary(date) {
     supplements: supplementItems(date).map((it) => it.name).join(', '),
     miscTotal: habits.filter(isMisc).length,
   };
-  // one column per counted thing, e.g. tally_cigarettes, tally_drinks
+  // one column per counted thing, e.g. tally_beers, tally_liquor
   for (const c of store.all('counter')) {
     const slug = String(c.data.name || c.id).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     const v = store.data(tallyId(c.id, date));

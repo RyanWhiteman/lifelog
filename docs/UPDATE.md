@@ -29,7 +29,7 @@ https://docs.google.com/spreadsheets/d/1_U71GY_ijYJU2xowaSR7cVgTeia8WWT4wfr9D_ZS
 | rename / change sets, reps or note of an exercise | `js/changes.js` editExercise (`{ note: 'Dumbbell' }`, `{ sets: 3 }`) | Never change the id; history stays attached. Add the new lower-case name to CATALOG too. |
 | take an exercise off a day | `js/changes.js` removeExercise | Sets already logged stay. |
 | new habit | `js/changes.js` addHabit | Starts today. `kind: 'count'` + `target` for "N checks". |
-| stop / switch out a habit | `js/changes.js` stopHabit (+ addHabit for the new one) | Never delete: past days keep it. Misc habits: `category: 'misc'`. |
+| stop / switch out a habit | `js/changes.js` stopHabit (+ addHabit for the new one); deleteHabit only when he says remove it entirely (wipes its history) | Never delete: past days keep it. Misc habits: `category: 'misc'`. |
 | habit tweak (name, target, colour) | `js/changes.js` editHabit | |
 | new supplement / stopped one | `js/supplements.js` | Add a NEW stack with `from: '<today>'`; never edit old stacks. |
 | something that needs new code or UI | — | That belongs in the build chat. Say so in one line and stop. |
